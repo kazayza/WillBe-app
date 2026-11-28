@@ -1,0 +1,620 @@
+diff --git a/lib/screens/child_class_history_screen.dart b/lib/screens/child_class_history_screen.dart
+new file mode 100644
+index 0000000..e8895c8
+--- /dev/null
++++ b/lib/screens/child_class_history_screen.dart
+@@ -0,0 +1,239 @@
++import 'package:flutter/material.dart';
++import 'package:provider/provider.dart';
++import '../providers/theme_provider.dart';
++import '../services/api_service.dart';
++
++/// سجل فصول طفل واحد: كل فصل كان فيه، من تاريخ إلى تاريخ،
++/// مرتب من الأحدث إلى الأقدم، مع مدة البقاء في كل فصل.
++class ChildClassHistoryScreen extends StatefulWidget {
++  final int childId;
++  final String childName;
++
++  const ChildClassHistoryScreen({
++    super.key,
++    required this.childId,
++    required this.childName,
++  });
++
++  @override
++  State<ChildClassHistoryScreen> createState() =>
++      _ChildClassHistoryScreenState();
++}
++
++class _ChildClassHistoryScreenState extends State<ChildClassHistoryScreen> {
++  List<dynamic> _records = [];
++  bool _isLoading = true;
++
++  @override
++  void initState() {
++    super.initState();
++    _load();
++  }
++
++  Future<void> _load() async {
++    final data = await ApiService.getChildClassHistory(widget.childId);
++    if (!mounted) return;
++    setState(() {
++      _records = data;
++      _isLoading = false;
++    });
++  }
++
++  String _fmtDate(dynamic raw) {
++    if (raw == null) return '—';
++    final d = DateTime.tryParse(raw.toString());
++    if (d == null) return '—';
++    return '${d.day}/${d.month}/${d.year}';
++  }
++
++  String _durationText(dynamic joinRaw, dynamic leaveRaw) {
++    final join = DateTime.tryParse((joinRaw ?? '').toString());
++    if (join == null) return '';
++    final end = leaveRaw != null
++        ? DateTime.tryParse(leaveRaw.toString())
++        : DateTime.now();
++    if (end == null) return '';
++    final days = end.difference(join).inDays;
++    if (days <= 0) return 'أقل من يوم';
++    if (days < 30) return '$days يوم';
++    final months = days ~/ 30;
++    final rest = days % 30;
++    return rest > 0 ? '$months شهر و$rest يوم' : '$months شهر';
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    final isDark = Provider.of<ThemeProvider>(context).isDark;
++
++    return Scaffold(
++      backgroundColor:
++          isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF5F6FA),
++      appBar: AppBar(
++        backgroundColor: const Color(0xFF6366F1),
++        foregroundColor: Colors.white,
++        elevation: 0,
++        title: Text(
++          "سجل فصول — ${widget.childName}",
++          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
++          maxLines: 1,
++          overflow: TextOverflow.ellipsis,
++        ),
++      ),
++      body: _isLoading
++          ? const Center(child: CircularProgressIndicator())
++          : _records.isEmpty
++              ? Center(
++                  child: Text(
++                    "لا توجد حركات مسجلة لهذا الطفل",
++                    style: TextStyle(color: Colors.grey[500], fontSize: 14),
++                  ),
++                )
++              : ListView.builder(
++                  padding: const EdgeInsets.all(16),
++                  itemCount: _records.length,
++                  itemBuilder: (_, index) {
++                    final r = _records[index];
++                    final bool isCurrent = r['LeaveDate'] == null;
++                    final bool isStudy = r['ActivityKind'] == 'دراسة';
++                    return Container(
++                      margin: const EdgeInsets.only(bottom: 12),
++                      decoration: BoxDecoration(
++                        color:
++                            isDark ? const Color(0xFF252836) : Colors.white,
++                        borderRadius: BorderRadius.circular(16),
++                        boxShadow: [
++                          BoxShadow(
++                              color: Colors.black.withOpacity(0.05),
++                              blurRadius: 8,
++                              offset: const Offset(0, 2)),
++                        ],
++                      ),
++                      child: IntrinsicHeight(
++                        child: Row(
++                        crossAxisAlignment: CrossAxisAlignment.stretch,
++                        children: [
++                          Container(
++                            width: 6,
++                            decoration: BoxDecoration(
++                              color: isCurrent
++                                  ? const Color(0xFF10B981)
++                                  : Colors.grey[400],
++                              borderRadius: const BorderRadius.only(
++                                topRight: Radius.circular(16),
++                                bottomRight: Radius.circular(16),
++                              ),
++                            ),
++                          ),
++                          Expanded(
++                            child: Padding(
++                              padding: const EdgeInsets.all(14),
++                              child: Column(
++                                crossAxisAlignment: CrossAxisAlignment.start,
++                                children: [
++                                  Row(
++                                    children: [
++                                      Expanded(
++                                        child: Text(
++                                          (r['ClassName'] ?? '').toString(),
++                                          style: TextStyle(
++                                            fontSize: 15,
++                                            fontWeight: FontWeight.bold,
++                                            color: isDark
++                                                ? Colors.white
++                                                : Colors.black87,
++                                          ),
++                                          maxLines: 1,
++                                          overflow: TextOverflow.ellipsis,
++                                        ),
++                                      ),
++                                      Container(
++                                        padding: const EdgeInsets.symmetric(
++                                            horizontal: 8, vertical: 4),
++                                        decoration: BoxDecoration(
++                                          color: (isStudy
++                                                  ? const Color(0xFF6366F1)
++                                                  : const Color(0xFFF59E0B))
++                                              .withOpacity(0.12),
++                                          borderRadius:
++                                              BorderRadius.circular(8),
++                                        ),
++                                        child: Text(
++                                          (r['ActivityKind'] ?? 'دراسة')
++                                              .toString(),
++                                          style: TextStyle(
++                                            fontSize: 11,
++                                            fontWeight: FontWeight.bold,
++                                            color: isStudy
++                                                ? const Color(0xFF6366F1)
++                                                : const Color(0xFFF59E0B),
++                                          ),
++                                        ),
++                                      ),
++                                    ],
++                                  ),
++                                  const SizedBox(height: 4),
++                                  Text(
++                                    [
++                                      if ((r['BranchName'] ?? '')
++                                          .toString()
++                                          .isNotEmpty)
++                                        r['BranchName'].toString(),
++                                      if ((r['SessionName'] ?? '')
++                                          .toString()
++                                          .isNotEmpty)
++                                        r['SessionName'].toString(),
++                                    ].join(' — '),
++                                    style: TextStyle(
++                                        fontSize: 12, color: Colors.grey[500]),
++                                  ),
++                                  const SizedBox(height: 8),
++                                  Row(
++                                    children: [
++                                      Icon(Icons.login_rounded,
++                                          size: 14, color: Colors.grey[500]),
++                                      const SizedBox(width: 4),
++                                      Text(
++                                        "من: ${_fmtDate(r['JoinDate'])}",
++                                        style: TextStyle(
++                                            fontSize: 12,
++                                            color: Colors.grey[600]),
++                                      ),
++                                      const SizedBox(width: 14),
++                                      Icon(Icons.logout_rounded,
++                                          size: 14, color: Colors.grey[500]),
++                                      const SizedBox(width: 4),
++                                      Text(
++                                        isCurrent
++                                            ? "حتى الآن"
++                                            : "إلى: ${_fmtDate(r['LeaveDate'])}",
++                                        style: TextStyle(
++                                          fontSize: 12,
++                                          fontWeight: isCurrent
++                                              ? FontWeight.bold
++                                              : FontWeight.normal,
++                                          color: isCurrent
++                                              ? const Color(0xFF10B981)
++                                              : Colors.grey[600],
++                                        ),
++                                      ),
++                                    ],
++                                  ),
++                                  const SizedBox(height: 4),
++                                  Text(
++                                    "المدة: ${_durationText(r['JoinDate'], r['LeaveDate'])}",
++                                    style: TextStyle(
++                                        fontSize: 12, color: Colors.grey[500]),
++                                  ),
++                                ],
++                              ),
++                            ),
++                          ),
++                        ],
++                      ),
++                      ),
++                    );
++                  },
++                ),
++    );
++  }
++}
+diff --git a/lib/screens/child_class_search_screen.dart b/lib/screens/child_class_search_screen.dart
+index 94bf3fd..704babb 100644
+--- a/lib/screens/child_class_search_screen.dart
++++ b/lib/screens/child_class_search_screen.dart
+@@ -5,6 +5,7 @@ import '../providers/classes_provider.dart';
+ import '../providers/auth_provider.dart';
+ import '../providers/theme_provider.dart';
+ import '../services/api_service.dart';
++import 'child_class_history_screen.dart';
+ 
+ /// بحث الأطفال داخل الفرع بالاسم (عربي أو إنجليزي) أو برقم الهاتف،
+ /// مع عرض أماكن التسكين الحالية لكل نشاط، وتسكين ونقل سريعين من النتيجة.
+@@ -89,6 +90,102 @@ class _ChildClassSearchScreenState extends State<ChildClassSearchScreen> {
+         'System';
+   }
+ 
++  // ==================== منتقي الفصول (قائمة مرئية بلا تجاوز) ====================
++  Widget _buildClassPicker({
++    required List<dynamic> classes,
++    required int? selectedId,
++    required ValueChanged<int> onSelect,
++  }) {
++    if (classes.isEmpty) {
++      return const Text(
++        "لا توجد فصول في هذا الفرع",
++        style: TextStyle(color: Colors.grey, fontSize: 13),
++      );
++    }
++    return Column(
++      mainAxisSize: MainAxisSize.min,
++      children: classes.map((cls) {
++        final int id = cls['Class_ID'] as int;
++        final int capacity = cls['Capacity'] ?? 0;
++        final int current = cls['CurrentStudentCount'] ?? 0;
++        final bool full = current >= capacity;
++        final bool selected = selectedId == id;
++        final double ratio = capacity > 0 ? current / capacity : 0.0;
++        final Color barColor = full
++            ? Colors.red
++            : (ratio >= 0.85
++                ? const Color(0xFFF59E0B)
++                : const Color(0xFF10B981));
++        return Padding(
++          padding: const EdgeInsets.only(bottom: 8),
++          child: InkWell(
++            onTap: full ? null : () => onSelect(id),
++            borderRadius: BorderRadius.circular(12),
++            child: Container(
++              padding: const EdgeInsets.all(10),
++              decoration: BoxDecoration(
++                border: Border.all(
++                  color: selected
++                      ? const Color(0xFF6366F1)
++                      : Colors.grey[300]!,
++                  width: selected ? 2 : 1,
++                ),
++                borderRadius: BorderRadius.circular(12),
++                color: selected
++                    ? const Color(0xFF6366F1).withOpacity(0.06)
++                    : null,
++              ),
++              child: Column(
++                crossAxisAlignment: CrossAxisAlignment.start,
++                children: [
++                  Row(
++                    children: [
++                      Expanded(
++                        child: Text(
++                          (cls['ClassName'] ?? '').toString(),
++                          style: TextStyle(
++                            fontSize: 14,
++                            fontWeight: FontWeight.w600,
++                            color: full ? Colors.grey : null,
++                          ),
++                          maxLines: 1,
++                          overflow: TextOverflow.ellipsis,
++                        ),
++                      ),
++                      Text(
++                        full ? "ممتلئ" : "متبقي ${capacity - current}",
++                        style: TextStyle(
++                          fontSize: 12,
++                          fontWeight: FontWeight.bold,
++                          color: full ? Colors.red : const Color(0xFF10B981),
++                        ),
++                      ),
++                    ],
++                  ),
++                  const SizedBox(height: 6),
++                  ClipRRect(
++                    borderRadius: BorderRadius.circular(6),
++                    child: LinearProgressIndicator(
++                      value: ratio.clamp(0, 1).toDouble(),
++                      minHeight: 6,
++                      backgroundColor: Colors.grey[200],
++                      valueColor: AlwaysStoppedAnimation<Color>(barColor),
++                    ),
++                  ),
++                  const SizedBox(height: 4),
++                  Text(
++                    "$current من $capacity",
++                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
++                  ),
++                ],
++              ),
++            ),
++          ),
++        );
++      }).toList(),
++    );
++  }
++
+   // ==================== تسكين سريع ====================
+   void _showQuickAssignDialog(dynamic child) {
+     final classesProvider =
+@@ -97,12 +194,6 @@ class _ChildClassSearchScreenState extends State<ChildClassSearchScreen> {
+     int? selectedClassId;
+     bool isSaving = false;
+ 
+-    final availableClasses = classesProvider.classes.where((cls) {
+-      final capacity = cls['Capacity'] ?? 0;
+-      final current = cls['CurrentStudentCount'] ?? 0;
+-      return current < capacity;
+-    }).toList();
+-
+     showDialog(
+       context: context,
+       builder: (dialogContext) => StatefulBuilder(
+@@ -110,40 +201,54 @@ class _ChildClassSearchScreenState extends State<ChildClassSearchScreen> {
+           return AlertDialog(
+             shape:
+                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+-            title: Text("تسكين سريع — ${child['FullNameArabic'] ?? ''}"),
+-            content: Column(
+-              mainAxisSize: MainAxisSize.min,
+-              children: [
+-                DropdownButtonFormField<String>(
+-                  initialValue: selectedActivity,
+-                  decoration: const InputDecoration(
+-                    labelText: "نوع النشاط",
+-                    prefixIcon: Icon(Icons.category_outlined, size: 20),
+-                  ),
+-                  items: _activities
+-                      .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+-                      .toList(),
+-                  onChanged: (v) =>
+-                      setState(() => selectedActivity = v ?? 'دراسة'),
+-                ),
+-                const SizedBox(height: 14),
+-                DropdownButtonFormField<int>(
+-                  initialValue: selectedClassId,
+-                  decoration: const InputDecoration(
+-                    labelText: "الفصل",
+-                    prefixIcon: Icon(Icons.meeting_room_rounded, size: 20),
+-                  ),
+-                  items: availableClasses.map<DropdownMenuItem<int>>((cls) {
+-                    final remaining =
+-                        (cls['Capacity'] ?? 0) - (cls['CurrentStudentCount'] ?? 0);
+-                    return DropdownMenuItem<int>(
+-                      value: cls['Class_ID'] as int,
+-                      child: Text("${cls['ClassName']} (متبقي $remaining)"),
+-                    );
+-                  }).toList(),
+-                  onChanged: (v) => setState(() => selectedClassId = v),
++            title: const Text("تسكين سريع"),
++            content: SizedBox(
++              width: double.maxFinite,
++              child: SingleChildScrollView(
++                child: Column(
++                  mainAxisSize: MainAxisSize.min,
++                  crossAxisAlignment: CrossAxisAlignment.start,
++                  children: [
++                    Text(
++                      (child['FullNameArabic'] ?? '').toString(),
++                      style: TextStyle(fontSize: 13, color: Colors.grey[600]),
++                      maxLines: 1,
++                      overflow: TextOverflow.ellipsis,
++                    ),
++                    const SizedBox(height: 14),
++                    const Text(
++                      "نوع النشاط",
++                      style:
++                          TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
++                    ),
++                    const SizedBox(height: 8),
++                    Wrap(
++                      spacing: 8,
++                      runSpacing: 8,
++                      children: _activities.map((a) {
++                        return ChoiceChip(
++                          label: Text(a),
++                          selected: selectedActivity == a,
++                          onSelected: (_) =>
++                              setState(() => selectedActivity = a),
++                        );
++                      }).toList(),
++                    ),
++                    const SizedBox(height: 16),
++                    const Text(
++                      "اختر الفصل",
++                      style:
++                          TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
++                    ),
++                    const SizedBox(height: 8),
++                    _buildClassPicker(
++                      classes: classesProvider.classes,
++                      selectedId: selectedClassId,
++                      onSelect: (id) => setState(() => selectedClassId = id),
++                    ),
++                  ],
+                 ),
+-              ],
++              ),
+             ),
+             actions: [
+               TextButton(
+@@ -199,12 +304,9 @@ class _ChildClassSearchScreenState extends State<ChildClassSearchScreen> {
+     int? selectedClassId;
+     bool isSaving = false;
+ 
+-    final availableClasses = classesProvider.classes.where((cls) {
+-      if (cls['Class_ID'] == fromClassId) return false;
+-      final capacity = cls['Capacity'] ?? 0;
+-      final current = cls['CurrentStudentCount'] ?? 0;
+-      return current < capacity;
+-    }).toList();
++    final targetClasses = classesProvider.classes
++        .where((c) => c['Class_ID'] != fromClassId)
++        .toList();
+ 
+     showDialog(
+       context: context,
+@@ -213,33 +315,35 @@ class _ChildClassSearchScreenState extends State<ChildClassSearchScreen> {
+           return AlertDialog(
+             shape:
+                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+-            title: Text("نقل سريع — ${child['FullNameArabic'] ?? ''}"),
+-            content: Column(
+-              mainAxisSize: MainAxisSize.min,
+-              crossAxisAlignment: CrossAxisAlignment.start,
+-              children: [
+-                Text(
+-                  "النشاط: $activity — من فصل: ${placement['className'] ?? ''}",
+-                  style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+-                ),
+-                const SizedBox(height: 14),
+-                DropdownButtonFormField<int>(
+-                  initialValue: selectedClassId,
+-                  decoration: const InputDecoration(
+-                    labelText: "النقل إلى فصل",
+-                    prefixIcon: Icon(Icons.meeting_room_rounded, size: 20),
+-                  ),
+-                  items: availableClasses.map<DropdownMenuItem<int>>((cls) {
+-                    final remaining =
+-                        (cls['Capacity'] ?? 0) - (cls['CurrentStudentCount'] ?? 0);
+-                    return DropdownMenuItem<int>(
+-                      value: cls['Class_ID'] as int,
+-                      child: Text("${cls['ClassName']} (متبقي $remaining)"),
+-                    );
+-                  }).toList(),
+-                  onChanged: (v) => setState(() => selectedClassId = v),
++            title: const Text("نقل سريع"),
++            content: SizedBox(
++              width: double.maxFinite,
++              child: SingleChildScrollView(
++                child: Column(
++                  mainAxisSize: MainAxisSize.min,
++                  crossAxisAlignment: CrossAxisAlignment.start,
++                  children: [
++                    Text(
++                      "${child['FullNameArabic'] ?? ''} — النشاط: $activity — من فصل: ${placement['className'] ?? ''}",
++                      style: TextStyle(fontSize: 13, color: Colors.grey[600]),
++                      maxLines: 2,
++                      overflow: TextOverflow.ellipsis,
++                    ),
++                    const SizedBox(height: 14),
++                    const Text(
++                      "النقل إلى فصل",
++                      style:
++                          TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
++                    ),
++                    const SizedBox(height: 8),
++                    _buildClassPicker(
++                      classes: targetClasses,
++                      selectedId: selectedClassId,
++                      onSelect: (id) => setState(() => selectedClassId = id),
++                    ),
++                  ],
+                 ),
+-              ],
++              ),
+             ),
+             actions: [
+               TextButton(
+@@ -419,19 +523,42 @@ class _ChildClassSearchScreenState extends State<ChildClassSearchScreen> {
+               );
+             }),
+           const SizedBox(height: 6),
+-          SizedBox(
+-            width: double.infinity,
+-            child: ElevatedButton.icon(
+-              style: ElevatedButton.styleFrom(
+-                backgroundColor: const Color(0xFF6366F1),
+-                foregroundColor: Colors.white,
+-                shape: RoundedRectangleBorder(
+-                    borderRadius: BorderRadius.circular(12)),
++          Row(
++            children: [
++              OutlinedButton.icon(
++                style: OutlinedButton.styleFrom(
++                  foregroundColor: const Color(0xFF6366F1),
++                  side: const BorderSide(color: Color(0xFF6366F1)),
++                  shape: RoundedRectangleBorder(
++                      borderRadius: BorderRadius.circular(12)),
++                ),
++                onPressed: () => Navigator.push(
++                  context,
++                  MaterialPageRoute(
++                    builder: (context) => ChildClassHistoryScreen(
++                      childId: child['ID_Child'],
++                      childName: (child['FullNameArabic'] ?? '').toString(),
++                    ),
++                  ),
++                ),
++                icon: const Icon(Icons.history_rounded, size: 18),
++                label: const Text("سجل الفصول"),
+               ),
+-              onPressed: () => _showQuickAssignDialog(child),
+-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+-              label: const Text("تسكين سريع"),
+-            ),
++              const SizedBox(width: 8),
++              Expanded(
++                child: ElevatedButton.icon(
++                  style: ElevatedButton.styleFrom(
++                    backgroundColor: const Color(0xFF6366F1),
++                    foregroundColor: Colors.white,
++                    shape: RoundedRectangleBorder(
++                        borderRadius: BorderRadius.circular(12)),
++                  ),
++                  onPressed: () => _showQuickAssignDialog(child),
++                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
++                  label: const Text("تسكين سريع"),
++                ),
++              ),
++            ],
+           ),
+         ],
+       ),
+diff --git a/lib/services/api_service.dart b/lib/services/api_service.dart
+index fdfd541..15f8758 100644
+--- a/lib/services/api_service.dart
++++ b/lib/services/api_service.dart
+@@ -912,6 +912,21 @@ static Future<List<dynamic>> searchClassChildren(int branchId, String q) async {
+   }
+ }
+ 
++/// 5ج. سجل فصول طفل واحد (كل حركاته بتواريخها)
++static Future<List<dynamic>> getChildClassHistory(int childId) async {
++  try {
++    final response = await get('classes/child-history/$childId');
++    if (response is Map && response['success'] == true) {
++      return response['data'] ?? [];
++    }
++    if (response is List) return response;
++    return [];
++  } catch (e) {
++    debugPrint('Error fetching child class history: $e');
++    return [];
++  }
++}
++
+ /// 6. إضافة فصل جديد ✅ (Route جديد)
+ static Future<Map<String, dynamic>> addClass({
+   required String className,

@@ -346,6 +346,7 @@ Future<void> fetchClassStatistics(int classId) async {
     required int toClassId,
     required int branchId,
     String? notes,
+    String? activityKind,
     required String userAdd,
   }) async {
     try {
@@ -356,6 +357,7 @@ Future<void> fetchClassStatistics(int classId) async {
         fromClassId: fromClassId,
         toClassId: toClassId,
         notes: notes,
+        activityKind: activityKind,
         userAdd: userAdd,
       );
 

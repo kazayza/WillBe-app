@@ -1,0 +1,12 @@
+diff --git a/lib/screens/class_details_screen.dart b/lib/screens/class_details_screen.dart
+index 6ee258a..423a0c3 100644
+--- a/lib/screens/class_details_screen.dart
++++ b/lib/screens/class_details_screen.dart
+@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
+ import '../providers/theme_provider.dart';
+ import 'package:printing/printing.dart';
+ import '../services/class_pdf_report_service.dart';
++import '../services/api_service.dart';
+ import 'child_form_screen.dart';
+ 
+ class ClassDetailsScreen extends StatefulWidget {

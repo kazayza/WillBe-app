@@ -1328,25 +1328,8 @@ Future<void> _showAssignToClassDialog(bool isDark) async {
   final childrenProvider = Provider.of<ChildrenProvider>(context, listen: false);
   final authProvider = Provider.of<AuthProvider>(context, listen: false);
 
-  // لو الطفل مسكن أصلاً
-  if (_data['ClassName'] != null) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.info_rounded, color: Colors.white),
-            const SizedBox(width: 10),
-            Text("الطفل مسكن بالفعل في ${_data['ClassName']}"),
-          ],
-        ),
-        backgroundColor: const Color(0xFFF59E0B),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.all(16),
-      ),
-    );
-    return;
-  }
+  // المرحلة 2: الطفل المسكن في نشاط يمكن تسكينه في أنشطة أخرى،
+  // فلا يُمنع فتح النافذة لمجرد أن له فصلاً حالياً
 
   // جلب الفرع
   final branchId = _data['Branch'];

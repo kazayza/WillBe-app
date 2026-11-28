@@ -7,6 +7,7 @@ import '../providers/employees_provider.dart';
 import '../providers/children_provider.dart';
 import '../services/api_service.dart';
 import 'class_details_screen.dart';
+import 'child_class_search_screen.dart';
 
 class ClassesDashboardScreen extends StatefulWidget {
   const ClassesDashboardScreen({super.key});
@@ -234,6 +235,26 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
+        // بحث عن طفل: أماكن تسكينه وتسكين ونقل سريعان
+        IconButton(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.search_rounded, color: Colors.white, size: 20),
+          ),
+          onPressed: _selectedBranchId == null
+              ? null
+              : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => ChildClassSearchScreen(branchId: _selectedBranchId!),
+                    ),
+                  ).then((_) => _refresh()),
+          tooltip: 'بحث عن طفل',
+        ),
         // 🆕 زر الفصول المحذوفة
         IconButton(
           icon: Container(

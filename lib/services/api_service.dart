@@ -897,6 +897,36 @@ static Future<List<dynamic>> getUnassignedChildren(int branchId, {String? activi
   }
 }
 
+/// 5ب. بحث الأطفال داخل فرع بالاسم أو الهاتف (مع أماكن التسكين الحالية)
+static Future<List<dynamic>> searchClassChildren(int branchId, String q) async {
+  try {
+    final response = await get('classes/search-children?branchId=$branchId&q=${Uri.encodeComponent(q)}');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error searching children: $e');
+    return [];
+  }
+}
+
+/// 5ج. سجل فصول طفل واحد (كل حركاته بتواريخها)
+static Future<List<dynamic>> getChildClassHistory(int childId) async {
+  try {
+    final response = await get('classes/child-history/$childId');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error fetching child class history: $e');
+    return [];
+  }
+}
+
 /// 6. إضافة فصل جديد ✅ (Route جديد)
 static Future<Map<String, dynamic>> addClass({
   required String className,
@@ -1168,6 +1198,7 @@ static Future<Map<String, dynamic>> transferStudent({
   required int fromClassId,
   required int toClassId,
   String? notes,
+  String? activityKind,
   required String userAdd,
 }) async {
   try {
@@ -1176,6 +1207,7 @@ static Future<Map<String, dynamic>> transferStudent({
       'fromClassId': fromClassId,
       'toClassId': toClassId,
       'notes': notes,
+      'activityKind': activityKind,
       'userAdd': userAdd,
     });
     return {
