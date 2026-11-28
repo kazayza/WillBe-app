@@ -865,23 +865,29 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final isDark = Provider.of<ThemeProvider>(context, listen: false).isDark;
 
-    classesProvider.fetchUnassignedChildren(_branchId);
-
-    Future.delayed(const Duration(milliseconds: 300), () {
+    Future.delayed(const Duration(milliseconds: 300), () async {
       if (!mounted) return;
-
-      final unassigned = List<dynamic>.from(classesProvider.unassignedChildren);
-
-      if (unassigned.isEmpty) {
-        _showSnackBar("لا يوجد أطفال غير مسكنين في هذا الفرع", isError: true);
-        return;
-      }
 
       int? selectedChildId;
       String searchQuery = '';
-      List<dynamic> localUnassigned = List.from(unassigned);
-      List<dynamic> filteredChildren = List.from(unassigned);
+      String? selectedActivity = 'دراسة'; // المرحلة 2: النشاط المختار للتسكين
+      List<dynamic> activities = [{'activityName': 'دراسة'}];
+      List<dynamic> localUnassigned = [];
+      List<dynamic> filteredChildren = [];
       bool isLoading = false;
+      bool isLoadingChildren = true;
+
+      ApiService.getClassActivities().then((list) {
+        if (list.isNotEmpty) activities = list;
+      });
+
+      // المرحلة 2: قائمة الأطفال حسب النشاط (تبدأ بالدراسة)
+      final firstList = await classesProvider
+          .fetchUnassignedChildrenForActivity(_branchId, 'دراسة');
+      if (!mounted) return;
+      localUnassigned = List.from(firstList);
+      filteredChildren = List.from(firstList);
+      isLoadingChildren = false;
 
       final notesController = TextEditingController();
       final searchController = TextEditingController();
@@ -892,7 +898,11 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
           fullscreenDialog: true,
           builder: (pageContext) => StatefulBuilder(
             builder: (_, setState) {
-              final currentCount = classesProvider.classChildren.length;
+              final currentCount = classesProvider.classChildren
+                  .where((c) =>
+                      (c['ActivityKind'] ?? 'دراسة') ==
+                      (selectedActivity ?? 'دراسة'))
+                  .length;
               final capacity = _classData['Capacity'] ?? 0;
               final isFull = currentCount >= capacity;
               final bgColor =
@@ -1070,6 +1080,54 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
                       ),
 
                     if (!isFull) ...[
+                      // المرحلة 2: اختيار النشاط
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                        child: DropdownButtonFormField<String>(
+                          initialValue: selectedActivity,
+                          decoration: InputDecoration(
+                            labelText: "نوع النشاط",
+                            prefixIcon: const Icon(Icons.category_outlined,
+                                color: Color(0xFF6366F1)),
+                            filled: true,
+                            fillColor: cardColor,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: BorderSide.none,
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(16),
+                              borderSide: const BorderSide(
+                                  color: Color(0xFF6366F1), width: 2),
+                            ),
+                          ),
+                          items: activities.map<DropdownMenuItem<String>>((a) {
+                            final name = a['activityName']?.toString() ?? '';
+                            return DropdownMenuItem<String>(
+                                value: name, child: Text(name));
+                          }).toList(),
+                          onChanged: (v) async {
+                            setState(() {
+                              selectedActivity = v;
+                              isLoadingChildren = true;
+                              selectedChildId = null;
+                            });
+                            final list = await classesProvider
+                                .fetchUnassignedChildrenForActivity(
+                                    _branchId, v ?? 'دراسة');
+                            try {
+                              setState(() {
+                                localUnassigned = List.from(list);
+                                filteredChildren = List.from(list);
+                                isLoadingChildren = false;
+                              });
+                            } catch (_) {
+                              // أُغلقت الصفحة قبل وصول القائمة
+                            }
+                          },
+                        ),
+                      ),
+
                       // البحث
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
@@ -1155,7 +1213,9 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
 
                       // قائمة الطلاب
                       Expanded(
-                        child: filteredChildren.isEmpty
+                        child: isLoadingChildren
+                            ? const Center(child: CircularProgressIndicator())
+                            : filteredChildren.isEmpty
                             ? Center(
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1357,6 +1417,7 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
                                                   classId: _classId,
                                                   branchId: _branchId,
                                                   notes: notesController.text,
+                                                  activityKind: selectedActivity,
                                                   userAdd: user,
                                                 );
 

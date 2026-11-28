@@ -1282,21 +1282,38 @@ void _showAssignStudentDialog(dynamic cls) {
   // جلب الطلاب المسكنين
   classesProvider.fetchClassChildren(classId);
 
-  final unassigned = List<dynamic>.from(classesProvider.unassignedChildren);
-
-  if (unassigned.isEmpty) {
-    _showSnackBar("لا يوجد أطفال غير مسكنين في هذا الفرع", isError: true);
-    return;
-  }
-
   // المتغيرات المحلية
   int? selectedChildId;
   String searchQuery = '';
-  List<dynamic> localUnassigned = List.from(unassigned);
-  List<dynamic> filteredChildren = List.from(unassigned);
+  List<dynamic> localUnassigned = [];
+  List<dynamic> filteredChildren = [];
   List<dynamic> currentChildrenLocal = List.from(classesProvider.classChildren);
   bool isLoading = false;
+  bool isLoadingChildren = true; // المرحلة 2: القائمة تُجلب حسب النشاط المختار
   String? selectedActivity = 'دراسة'; // 🆕 النشاط الافتراضي
+
+  // المرحلة 2: تحميل قائمة الأطفال حسب النشاط المختار
+  void Function(VoidCallback)? dialogSetState;
+  Future<void> loadPickerForActivity() async {
+    if (dialogSetState == null) {
+      // النافذة لم تُبنَ بعد: أعد المحاولة بعد الإطار التالي
+      WidgetsBinding.instance.addPostFrameCallback((_) => loadPickerForActivity());
+      return;
+    }
+    final list = await classesProvider.fetchUnassignedChildrenForActivity(
+        branchId, selectedActivity ?? 'دراسة');
+    try {
+      dialogSetState?.call(() {
+        localUnassigned = List.from(list);
+        filteredChildren = List.from(list);
+        selectedChildId = null;
+        isLoadingChildren = false;
+      });
+    } catch (_) {
+      // أُغلقت النافذة قبل وصول القائمة
+    }
+  }
+  WidgetsBinding.instance.addPostFrameCallback((_) => loadPickerForActivity());
   List<dynamic> activities = [{'activityName': 'دراسة'}]; // 🆕 قائمة الأنشطة
   
   final notesController = TextEditingController();
@@ -1314,7 +1331,10 @@ void _showAssignStudentDialog(dynamic cls) {
     barrierDismissible: false,
     builder: (dialogContext) => StatefulBuilder(
       builder: (_, setState) {
-        final currentCount = currentChildrenLocal.length;
+        dialogSetState = setState;
+        final currentCount = currentChildrenLocal
+            .where((c) => (c['ActivityKind'] ?? 'دراسة') == (selectedActivity ?? 'دراسة'))
+            .length;
         final capacity = cls['Capacity'] ?? 0;
         final isFull = currentCount >= capacity;
 
@@ -1490,8 +1510,10 @@ void _showAssignStudentDialog(dynamic cls) {
                         border: Border.all(color: Colors.grey.withOpacity(0.3)),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: filteredChildren.isEmpty
-                          ? Center(child: Text("لا توجد نتائج", style: TextStyle(color: Colors.grey[500])))
+                      child: isLoadingChildren
+                          ? const Center(child: CircularProgressIndicator())
+                          : filteredChildren.isEmpty
+                          ? Center(child: Text("لا يوجد أطفال متاحون لهذا النشاط", style: TextStyle(color: Colors.grey[500])))
                           : ListView.builder(
                               itemCount: filteredChildren.length,
                               itemBuilder: (_, index) {
@@ -1548,7 +1570,14 @@ void _showAssignStudentDialog(dynamic cls) {
                           child: Text(name),
                         );
                       }).toList(),
-                      onChanged: (v) => setState(() => selectedActivity = v),
+                      onChanged: (v) {
+                        setState(() {
+                          selectedActivity = v;
+                          isLoadingChildren = true;
+                          selectedChildId = null;
+                        });
+                        loadPickerForActivity();
+                      },
                     ),
                   ],
                 ],
@@ -1599,7 +1628,7 @@ void _showAssignStudentDialog(dynamic cls) {
 
                     setState(() {
                       if (addedChild.isNotEmpty) {
-                        currentChildrenLocal.add({'FullNameArabic': addedChild['FullNameArabic'], 'Age': addedChild['Age']});
+                        currentChildrenLocal.add({'FullNameArabic': addedChild['FullNameArabic'], 'Age': addedChild['Age'], 'ActivityKind': selectedActivity});
                       }
                       localUnassigned.removeWhere((c) => c['ID_Child'] == selectedChildId);
                       filteredChildren = localUnassigned.where((c) {

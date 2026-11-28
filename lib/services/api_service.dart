@@ -879,9 +879,10 @@ static Future<Map<String, dynamic>> removeTeacherFromClass(int assignId) async {
 }
 
 /// 5. جلب الأطفال غير المسكنين
-static Future<List<dynamic>> getUnassignedChildren(int branchId) async {
+static Future<List<dynamic>> getUnassignedChildren(int branchId, {String? activityKind}) async {
   try {
-    final response = await get('classes/unassigned?branchId=$branchId');
+    final activityQuery = activityKind != null ? '&activityKind=${Uri.encodeComponent(activityKind)}' : '';
+    final response = await get('classes/unassigned?branchId=$branchId$activityQuery');
     
     // ✅ التعامل مع الـ Response الجديد
     if (response is Map && response['success'] == true) {

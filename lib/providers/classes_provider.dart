@@ -87,6 +87,16 @@ class ClassesProvider with ChangeNotifier {
     }
   }
 
+  /// 3ب. جلب الأطفال غير المسكنين في نشاط محدد (المرحلة 2)
+  Future<List<dynamic>> fetchUnassignedChildrenForActivity(int branchId, String activityKind) async {
+    try {
+      return await ApiService.getUnassignedChildren(branchId, activityKind: activityKind);
+    } catch (e) {
+      debugPrint("Error fetching unassigned children for activity: $e");
+      return [];
+    }
+  }
+
   /// 4. إضافة فصل جديد
   Future<bool> addClass({
     required String className,

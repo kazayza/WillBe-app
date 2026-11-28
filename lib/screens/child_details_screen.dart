@@ -1377,6 +1377,11 @@ Future<void> _showAssignToClassDialog(bool isDark) async {
   int? selectedClassId;
   final notesController = TextEditingController();
   bool isLoading = false;
+  String? selectedActivity = 'دراسة'; // المرحلة 2: النشاط المختار للتسكين
+  List<dynamic> activities = [{'activityName': 'دراسة'}];
+  ApiService.getClassActivities().then((list) {
+    if (list.isNotEmpty) activities = list;
+  });
 
   showDialog(
     context: context,
@@ -1463,6 +1468,26 @@ Future<void> _showAssignToClassDialog(bool isDark) async {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // المرحلة 2: اختيار النشاط
+                      DropdownButtonFormField<String>(
+                        initialValue: selectedActivity,
+                        decoration: InputDecoration(
+                          labelText: "نوع النشاط",
+                          prefixIcon: const Icon(Icons.category_outlined, size: 20),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          isDense: true,
+                        ),
+                        items: activities.map<DropdownMenuItem<String>>((a) {
+                          final name = a['activityName']?.toString() ?? '';
+                          return DropdownMenuItem<String>(
+                            value: name,
+                            child: Text(name),
+                          );
+                        }).toList(),
+                        onChanged: (v) => setState(() => selectedActivity = v),
+                      ),
+                      const SizedBox(height: 12),
+
                       // قائمة الفصول
                       Container(
                         height: 200,
@@ -1652,6 +1677,7 @@ Future<void> _showAssignToClassDialog(bool isDark) async {
                             classId: selectedClassId!,
                             branchId: branchId,
                             notes: notesController.text,
+                            activityKind: selectedActivity,
                             userAdd: user,
                           );
 
