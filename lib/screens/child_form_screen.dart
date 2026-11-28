@@ -74,15 +74,37 @@ class _ChildFormScreenState extends State<ChildFormScreen>
    
   }
   
-  void _calculateAge(DateTime birthDate) {
-   final today = DateTime.now();
-    int age = today.year - birthDate.year;
-    if (today.month < birthDate.month || (today.month == birthDate.month && today.day < birthDate.day)) {
-    age--;
+  // 🎂 حساب العمر من تاريخ الميلاد (بيرجع الرقم بس)
+  void _calculateAge([DateTime? birthDate]) {
+    DateTime? bd = birthDate ?? _parseBirthDate(_birthDateController.text);
+    if (bd == null) {
+      _showErrorSnackBar('أدخل تاريخ الميلاد أولاً');
+      return;
     }
+    final today = DateTime.now();
+    int age = today.year - bd.year;
+    if (today.month < bd.month ||
+        (today.month == bd.month && today.day < bd.day)) {
+      age--;
+    }
+    if (age < 0) age = 0;
     setState(() {
-    _ageController.text = "$age سنوات"; // أو ممكن تخليها رقم بس حسب رغبتك
+      _ageController.text = "$age"; // رقم فقط عشان يفضل قابل للتعديل
     });
+  }
+
+  // مساعد: تحويل نص التاريخ لـ DateTime
+  DateTime? _parseBirthDate(String s) {
+    if (s.isEmpty) return null;
+    try {
+      return DateTime.parse(s.trim());
+    } catch (_) {
+      try {
+        return DateFormat('yyyy-MM-dd').parse(s.trim());
+      } catch (_) {
+        return null;
+      }
+    }
   }
 
   void _initData() async {
@@ -101,11 +123,14 @@ class _ChildFormScreenState extends State<ChildFormScreen>
           if (data['birthDate'] != null) {
           final dateStr = data['birthDate'].toString().split('T')[0];
           _birthDateController.text = dateStr;
-  
-          // 2. نحسب العمر فوراً ونحطه في حقل العمر (ده التعديل)
-          _calculateAge(DateTime.parse(dateStr));
-          } else {
-           _birthDateController.text = '';
+          }
+
+          // 🎂 العمر: نستخدم المخزن في قاعدة البيانات، ولو مش موجود نحسبه من التاريخ
+          final storedAge = data['Age'];
+          if (storedAge != null && storedAge.toString().isNotEmpty) {
+            _ageController.text = storedAge.toString();
+          } else if (data['birthDate'] != null) {
+            _calculateAge(DateTime.parse(data['birthDate'].toString().split('T')[0]));
           }
           _selectedBranch = data['Branch'];
 
@@ -218,6 +243,7 @@ void _onNameChanged(String val) {
       'FullNameEnglish': _nameEnController.text,
       'NationalID': _nationalIdController.text,
       'birthDate': _birthDateController.text,
+      'Age': int.tryParse(_ageController.text.trim()) ?? 0,
       'Branch': _selectedBranch,
       'Status': true,
       'FatherName': _fatherNameController.text,
@@ -837,39 +863,52 @@ _buildModernTextField(
 ),
     const SizedBox(height: 16),
 
-    // 3. الرقم القومي (بقى لوحده في سطر)
+    // 3. الرقم القومي (اختياري — ولو اتدخل لازم يكون 14 رقم)
     _buildModernTextField(
       controller: _nationalIdController,
-      label: "الرقم القومي",
+      label: "الرقم القومي (اختياري)",
       icon: Icons.badge_rounded,
       isDark: isDark,
       keyboardType: TextInputType.number,
       maxLength: 14,
       onChanged: _extractBirthDateFromID, // بيحسب التاريخ والعمر أوتوماتيك
-      validator: (v) => v!.length != 14 ? "يجب أن يكون 14 رقم" : null,
+      validator: (v) {
+        if (v == null || v.trim().isEmpty) return null; // اختياري
+        if (v.trim().length != 14) return "يجب أن يكون 14 رقم";
+        return null;
+      },
     ),
     const SizedBox(height: 16),
 
-    // 4. تاريخ الميلاد (تحته)
+    // 4. تاريخ الميلاد (اختياري)
     _buildModernTextField(
       controller: _birthDateController,
-      label: "تاريخ الميلاد",
+      label: "تاريخ الميلاد (اختياري)",
       icon: Icons.calendar_today_rounded,
       isDark: isDark,
       readOnly: true,
       onTap: _pickDate,
-      validator: (v) => v!.isEmpty ? "مطلوب" : null,
     ),
     const SizedBox(height: 16),
 
-    // 5. العمر (الجديد - للقراءة فقط)
+    // 5. العمر (قابل للتعديل يدوياً + زر حساب تلقائي)
     _buildModernTextField(
       controller: _ageController,
-      label: "العمر الحالي",
+      label: "العمر (بالسنوات)",
       icon: Icons.cake_rounded,
       isDark: isDark,
-      readOnly: true, // عشان محدش يعدل عليه يدوياً
-      suffixIcon: const Icon(Icons.auto_awesome, color: Colors.amber), // أيقونة جمالية
+      keyboardType: TextInputType.number,
+      suffixIcon: IconButton(
+        tooltip: 'حساب العمر من تاريخ الميلاد',
+        icon: const Icon(Icons.auto_awesome, color: Colors.amber),
+        onPressed: () => _calculateAge(),
+      ),
+      validator: (v) {
+        if (v == null || v.trim().isEmpty) return null; // اختياري
+        final n = int.tryParse(v.trim());
+        if (n == null || n < 0 || n > 100) return 'عمر غير صحيح';
+        return null;
+      },
     ),
     const SizedBox(height: 16),
 

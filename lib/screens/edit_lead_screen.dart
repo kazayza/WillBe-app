@@ -45,6 +45,10 @@ class _EditLeadScreenState extends State<EditLeadScreen>
   List<Map<String, dynamic>> _branches = [];
   bool _isLoadingBranches = false;
 
+  // 🆕 سجل التواصل + المتابعات (Timeline)
+  List<dynamic> _interactions = [];
+  bool _isLoadingInteractions = true;
+
   final List<String> _programs = [
     'Baby Class',
     'KG1',
@@ -65,6 +69,24 @@ class _EditLeadScreenState extends State<EditLeadScreen>
     _loadBranches();
     _loadSources();
     _loadEmployees();
+    _loadInteractions();
+  }
+
+  // 🆕 جلب سجل التواصل للعميل المحتمل
+  Future<void> _loadInteractions() async {
+    try {
+      final leadId = widget.lead['LeadID'];
+      if (leadId == null) return;
+      final data = await ApiService.get('interactions/lead/$leadId');
+      if (mounted) {
+        setState(() {
+          _interactions = data is List ? data : [];
+          _isLoadingInteractions = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _isLoadingInteractions = false);
+    }
   }
 
   void _initializeControllers() {
@@ -385,6 +407,10 @@ class _EditLeadScreenState extends State<EditLeadScreen>
                     ),
                   ],
                 ),
+                const SizedBox(height: 24),
+
+                // 🆕 سجل التواصل والمتابعات (Timeline)
+                _buildTimelineCard(isDark),
                 const SizedBox(height: 24),
 
                 // ✅ زر الحفظ
@@ -750,5 +776,201 @@ class _EditLeadScreenState extends State<EditLeadScreen>
         ),
       ),
     );
+  }
+
+  // ═══════════════════════════════════════════════════════════
+  // 🆕 سجل التواصل والمتابعات (Timeline)
+  // ═══════════════════════════════════════════════════════════
+  Widget _buildTimelineCard(bool isDark) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF252836) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 15,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.timeline_rounded, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  "سجل التواصل والمتابعات",
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ),
+              Text(
+                "${_interactions.length} تفاعل",
+                style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Loading
+          if (_isLoadingInteractions)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(20),
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          // Empty
+          else if (_interactions.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E1E2E) : Colors.grey[50],
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.forum_outlined, color: Colors.grey[400], size: 28),
+                  const SizedBox(width: 12),
+                  Text(
+                    "لا يوجد تواصل مسجل مع هذا العميل بعد",
+                    style: TextStyle(color: Colors.grey[500], fontSize: 13),
+                  ),
+                ],
+              ),
+            )
+          // Timeline
+          else
+            Column(
+              children: _interactions.take(5).map((item) {
+                return _buildTimelineItem(item, isDark);
+              }).toList(),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimelineItem(dynamic item, bool isDark) {
+    final type = (item['InteractionType'] ?? 'Other').toString();
+    final subject = (item['Subject'] ?? 'بدون عنوان').toString();
+    final details = (item['Details'] ?? '').toString();
+    final userAdd = (item['userAdd'] ?? '').toString();
+    final dateStr = (item['InteractionDate'] ?? item['CreatedAt'])?.toString();
+
+    String dateText = '';
+    if (dateStr != null && dateStr.isNotEmpty) {
+      try {
+        dateText = DateFormat('d MMM yyyy, h:mm a', 'ar').format(DateTime.parse(dateStr));
+      } catch (_) {}
+    }
+
+    // لون حسب نوع التواصل
+    final (icon, color) = _getTypeVisual(type);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // نقطة التايملاين
+          Column(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  subject,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+                if (details.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    details,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark ? Colors.grey[300] : Colors.grey[600],
+                      height: 1.4,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(Icons.person_outline_rounded, size: 12, color: Colors.grey[400]),
+                    const SizedBox(width: 4),
+                    Text(
+                      userAdd.isEmpty ? 'غير معروف' : userAdd,
+                      style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                    ),
+                    if (dateText.isNotEmpty) ...[
+                      const SizedBox(width: 10),
+                      Icon(Icons.access_time_rounded, size: 12, color: Colors.grey[400]),
+                      const SizedBox(width: 4),
+                      Text(
+                        dateText,
+                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 🎨 نوع التواصل → (أيقونة, لون)
+  (IconData, Color) _getTypeVisual(String type) {
+    switch (type) {
+      case 'Call':
+        return (Icons.call_rounded, const Color(0xFF10B981));
+      case 'Visit':
+        return (Icons.meeting_room_rounded, const Color(0xFFF59E0B));
+      case 'WhatsApp':
+        return (Icons.chat_rounded, const Color(0xFF25D366));
+      case 'Email':
+        return (Icons.email_rounded, const Color(0xFF3B82F6));
+      default:
+        return (Icons.forum_rounded, const Color(0xFF6B7280));
+    }
   }
 }

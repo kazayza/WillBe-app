@@ -817,6 +817,8 @@ static Future<Map<String, dynamic>> assignStudentToClass({
   required int childId,
   required int classId,
   String? notes,
+  int? sessionId,
+  String? activityKind,
   required String userAdd,
 }) async {
   try {
@@ -824,6 +826,8 @@ static Future<Map<String, dynamic>> assignStudentToClass({
       'childId': childId,
       'classId': classId,
       'notes': notes,
+      'sessionId': sessionId,
+      'activityKind': activityKind ?? 'دراسة',
       'userAdd': userAdd,
     });
     return {
@@ -917,6 +921,148 @@ static Future<Map<String, dynamic>> addClass({
   } catch (e) {
     debugPrint('Error adding class: $e');
     rethrow;
+  }
+}
+
+/// جلب قائمة أنواع الأنشطة (دراسة + أنشطة) 🆕
+static Future<List<dynamic>> getClassActivities() async {
+  try {
+    final response = await get('classes/activities');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading class activities: $e');
+    return [];
+  }
+}
+
+/// جلب أرشيف الفصول الشامل 🆕
+static Future<List<dynamic>> getClassesArchive({
+  int? branchId,
+  String? activityKind,
+  String? fromDate,
+  String? toDate,
+}) async {
+  try {
+    String endpoint = 'classes/archive';
+    final params = <String>[];
+    if (branchId != null) params.add('branchId=$branchId');
+    if (activityKind != null && activityKind.isNotEmpty) {
+      params.add('activityKind=${Uri.encodeComponent(activityKind)}');
+    }
+    if (fromDate != null) params.add('fromDate=$fromDate');
+    if (toDate != null) params.add('toDate=$toDate');
+    if (params.isNotEmpty) endpoint += '?${params.join('&')}';
+
+    final response = await get(endpoint);
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading classes archive: $e');
+    return [];
+  }
+}
+
+/// إفراغ الفصول (أرشفة) 🆕
+static Future<Map<String, dynamic>> archiveClasses({
+  required String scope,
+  int? branchId,
+  int? classId,
+  String? activityKind,
+  required String userEdit,
+}) async {
+  try {
+    final response = await post('classes/archive', {
+      'scope': scope,
+      'branchId': branchId,
+      'classId': classId,
+      'activityKind': activityKind,
+      'userEdit': userEdit,
+    });
+    return {
+      'success': response['success'] ?? true,
+      'message': response['message'] ?? 'تم الإفراغ',
+      'archivedCount': response['archivedCount'] ?? 0,
+    };
+  } catch (e) {
+    debugPrint('Error archiving classes: $e');
+    rethrow;
+  }
+}
+
+/// جلب الأنشطة النشطة الموجودة حالياً في فصل معين 🆕
+static Future<List<dynamic>> getClassActiveActivities(int classId) async {
+  try {
+    final response = await get('classes/$classId/active-activities');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading class active activities: $e');
+    return [];
+  }
+}
+
+/// حذف فصل (Soft Delete) 🆕
+static Future<Map<String, dynamic>> deleteClass({
+  required int classId,
+  required String userEdit,
+}) async {
+  try {
+    final response = await delete('classes/$classId', {
+      'userEdit': userEdit,
+    });
+    return {
+      'success': response['success'] ?? true,
+      'message': response['message'] ?? 'تم حذف الفصل',
+    };
+  } catch (e) {
+    debugPrint('Error deleting class: $e');
+    rethrow;
+  }
+}
+
+/// استرجاع فصل محذوف 🆕
+static Future<Map<String, dynamic>> restoreClass({
+  required int classId,
+  required String userEdit,
+}) async {
+  try {
+    final response = await post('classes/$classId/restore', {
+      'userEdit': userEdit,
+    });
+    return {
+      'success': response['success'] ?? true,
+      'message': response['message'] ?? 'تم استرجاع الفصل',
+    };
+  } catch (e) {
+    debugPrint('Error restoring class: $e');
+    rethrow;
+  }
+}
+
+/// جلب الفصول المحذوفة 🆕
+static Future<List<dynamic>> getDeletedClasses({int? branchId}) async {
+  try {
+    String endpoint = 'classes/deleted';
+    if (branchId != null) endpoint += '?branchId=$branchId';
+    final response = await get(endpoint);
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading deleted classes: $e');
+    return [];
   }
 }
 
@@ -1630,6 +1776,213 @@ static Future<List<dynamic>> getSessions() async {
   } catch (e) {
     debugPrint('Error loading sessions: $e');
     return [];
+  }
+}
+
+// ==================== USERS MANAGEMENT ====================
+
+/// جلب كل المستخدمين
+static Future<List<dynamic>> getAllUsers() async {
+  try {
+    final response = await get('users');
+    if (response is Map && response['data'] != null) {
+      return response['data'] as List;
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading users: $e');
+    throw Exception('فشل تحميل المستخدمين');
+  }
+}
+
+/// جلب مستخدم واحد + صلاحياته
+static Future<Map<String, dynamic>> getUserById(int id) async {
+  try {
+    final response = await get('users/$id');
+    return response;
+  } catch (e) {
+    debugPrint('Error loading user: $e');
+    throw Exception('فشل تحميل بيانات المستخدم');
+  }
+}
+
+/// جلب قائمة الشاشات + الأدوار
+static Future<Map<String, dynamic>> getFormsAndRoles() async {
+  try {
+    final response = await get('users/forms');
+    return response;
+  } catch (e) {
+    debugPrint('Error loading forms: $e');
+    throw Exception('فشل تحميل الشاشات');
+  }
+}
+
+/// إنشاء مستخدم جديد
+static Future<Map<String, dynamic>> createUser(Map<String, dynamic> data) async {
+  try {
+    final response = await post('users', data);
+    return response;
+  } catch (e) {
+    debugPrint('Error creating user: $e');
+    throw Exception('فشل إنشاء المستخدم');
+  }
+}
+
+/// تعديل مستخدم
+static Future<Map<String, dynamic>> updateUser(int id, Map<String, dynamic> data) async {
+  try {
+    final response = await put('users/$id', data);
+    return response;
+  } catch (e) {
+    debugPrint('Error updating user: $e');
+    throw Exception('فشل تحديث المستخدم');
+  }
+}
+
+/// تفعيل / تعطيل مستخدم
+static Future<Map<String, dynamic>> toggleUserActive(int id, bool isActive) async {
+  try {
+    final response = await patch('users/$id/status', {'IsActive': isActive});
+    return response;
+  } catch (e) {
+    debugPrint('Error toggling user status: $e');
+    throw Exception('فشل تحديث حالة المستخدم');
+  }
+}
+
+/// حذف مستخدم
+static Future<Map<String, dynamic>> deleteUser(int id) async {
+  try {
+    final response = await delete('users/$id');
+    return response;
+  } catch (e) {
+    debugPrint('Error deleting user: $e');
+    throw Exception('فشل حذف المستخدم');
+  }
+}
+
+/// 🚨 جلب الأطفال المحتاجين مراجعة بيانات
+static Future<Map<String, dynamic>> getChildrenNeedingReview() async {
+  try {
+    final response = await get('children/needs-review');
+    if (response is Map) {
+      return Map<String, dynamic>.from(response);
+    }
+    return {'success': true, 'total': 0, 'data': []};
+  } catch (e) {
+    debugPrint('Error loading children review: $e');
+    throw Exception('فشل تحميل قائمة المراجعة');
+  }
+}
+
+/// 📊 جلب ملخص الموظفين النشطين + إحصائيات الفروع
+static Future<Map<String, dynamic>> getActiveEmployeesSummary() async {
+  try {
+    final response = await get('employees/active-summary');
+    if (response is Map) {
+      return Map<String, dynamic>.from(response);
+    }
+    return {'success': true, 'data': [], 'stats': [], 'totalEmployees': 0, 'totalBaseSalary': 0};
+  } catch (e) {
+    debugPrint('Error loading employees summary: $e');
+    throw Exception('فشل تحميل ملخص الموظفين');
+  }
+}
+
+/// إعادة تعيين كلمة مرور مستخدم (للمدير)
+static Future<Map<String, dynamic>> resetUserPassword(int id, String newPassword) async {
+  try {
+    final response = await post('users/$id/reset-password', {'newPassword': newPassword});
+    return response;
+  } catch (e) {
+    debugPrint('Error resetting password: $e');
+    throw Exception('فشل إعادة تعيين كلمة المرور');
+  }
+}
+
+/// 🏢 جلب الإدارات مع عدد الموظفين النشطين
+static Future<List<dynamic>> getManagementsWithCount() async {
+  try {
+    final response = await get('system/managements');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading managements: $e');
+    return [];
+  }
+}
+
+/// 🔔 جلب كل المستخدمين (لشاشة إرسال الإشعارات)
+static Future<List<dynamic>> getAllUsersForNotification() async {
+  try {
+    final response = await get('system/notification-users');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading users for notification: $e');
+    return [];
+  }
+}
+
+/// 🔔 إرسال إشعار لمستخدم معين
+static Future<Map<String, dynamic>> sendNotificationToUser({
+  required int userId,
+  required String title,
+  required String body,
+}) async {
+  try {
+    final response = await post('users/send-notification', {
+      'userId': userId,
+      'title': title,
+      'body': body,
+    });
+    return {'success': response['success'] ?? true, 'message': response['message'] ?? 'تم الإرسال'};
+  } catch (e) {
+    debugPrint('Error sending notification to user: $e');
+    return {'success': false, 'message': 'فشل الإرسال: $e'};
+  }
+}
+
+/// 🔔 إرسال إشعار حسب الصلاحية (Role)
+static Future<Map<String, dynamic>> sendNotificationByRole({
+  required String role,
+  required String title,
+  required String message,
+}) async {
+  try {
+    final response = await post('system/notify-by-role', {
+      'role': role,
+      'title': title,
+      'message': message,
+    });
+    return {'success': response['success'] ?? true, 'message': response['message'] ?? 'تم الإرسال'};
+  } catch (e) {
+    debugPrint('Error sending notification by role: $e');
+    return {'success': false, 'message': 'فشل الإرسال: $e'};
+  }
+}
+
+/// 🔔 إرسال إشعار للجميع
+static Future<Map<String, dynamic>> sendNotificationToAll({
+  required String title,
+  required String body,
+}) async {
+  try {
+    final response = await post('users/send-notification-all', {
+      'title': title,
+      'body': body,
+    });
+    return {'success': response['success'] ?? true, 'message': response['message'] ?? 'تم الإرسال'};
+  } catch (e) {
+    debugPrint('Error sending notification to all: $e');
+    return {'success': false, 'message': 'فشل الإرسال: $e'};
   }
 }
 

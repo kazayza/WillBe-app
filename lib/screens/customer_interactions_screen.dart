@@ -1,19 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
+import '../widgets/mic_speech_button.dart';
 
 class CustomerInteractionsScreen extends StatefulWidget {
   final int customerId;
   final int? leadId;
   final String customerName;
+  final bool autoOpenAdd;
 
   const CustomerInteractionsScreen({
     super.key,
     required this.customerId,
     this.leadId,
     required this.customerName,
+    this.autoOpenAdd = false,
   });
 
   @override
@@ -40,6 +44,16 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
     super.initState();
     _setupAnimation();
     _loadInteractions();
+
+    // 🆕 لو جاي من زر "إضافة تواصل" → افتح نموذج الإضافة فوراً
+    if (widget.autoOpenAdd) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          final themeProvider = Provider.of<ThemeProvider>(context, listen: false);
+          _showAddInteractionSheet(themeProvider.isDark);
+        }
+      });
+    }
   }
 
   void _setupAnimation() {
@@ -1083,6 +1097,7 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
     final subjectController = TextEditingController();
     final detailsController = TextEditingController();
     final outcomeController = TextEditingController();
+    DateTime? nextFollowUpDate;
 
     showModalBottomSheet(
       context: context,
@@ -1233,6 +1248,10 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
                             hint: "ماذا حدث في هذا التواصل؟",
                             isDark: isDark,
                             maxLines: 4,
+                            suffixIcon: MicSpeechButton(
+                              controller: detailsController,
+                              isDark: isDark,
+                            ),
                           ),
 
                           const SizedBox(height: 20),
@@ -1244,6 +1263,73 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
                             controller: outcomeController,
                             hint: "مثال: مهتم / غير مهتم / سيتصل لاحقاً",
                             isDark: isDark,
+                          ),
+
+                          const SizedBox(height: 20),
+
+                          // 📅 ميعاد المتابعة الجاية (اختياري)
+                          _buildSectionTitle("ميعاد المتابعة الجاية (اختياري)", Icons.event_rounded, isDark),
+                          const SizedBox(height: 12),
+                          GestureDetector(
+                            onTap: () async {
+                              final now = DateTime.now();
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: nextFollowUpDate ?? now.add(const Duration(days: 1)),
+                                firstDate: now,
+                                lastDate: DateTime(now.year + 2),
+                              );
+                              if (picked != null) {
+                                setSheetState(() {
+                                  nextFollowUpDate = DateTime(
+                                    picked.year, picked.month, picked.day, 10);
+                                });
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: isDark ? const Color(0xFF1E1E2E) : Colors.grey[50],
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: nextFollowUpDate != null
+                                      ? const Color(0xFF6366F1)
+                                      : (isDark ? Colors.grey[800]! : Colors.grey[200]!),
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.event_rounded,
+                                    size: 20,
+                                    color: nextFollowUpDate != null
+                                        ? const Color(0xFF6366F1)
+                                        : Colors.grey,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      nextFollowUpDate != null
+                                          ? DateFormat('EEEE، d MMMM yyyy', 'ar').format(nextFollowUpDate!)
+                                          : 'حدد ميعاد المتابعة الجاية',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: nextFollowUpDate != null ? FontWeight.bold : FontWeight.w500,
+                                        color: nextFollowUpDate != null
+                                            ? (isDark ? Colors.white : Colors.black87)
+                                            : Colors.grey[500],
+                                      ),
+                                    ),
+                                  ),
+                                  if (nextFollowUpDate != null)
+                                    GestureDetector(
+                                      onTap: () => setSheetState(() => nextFollowUpDate = null),
+                                      child: Icon(Icons.clear_rounded, size: 18, color: Colors.grey[500]),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -1310,6 +1396,7 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
                             subjectController.text.trim(),
                             detailsController.text.trim(),
                             outcomeController.text.trim(),
+                            nextFollowUpDate,
                           );
                         },
                         icon: const Icon(Icons.save_rounded, color: Colors.white),
@@ -1428,6 +1515,7 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
     required String hint,
     required bool isDark,
     int maxLines = 1,
+    Widget? suffixIcon,
   }) {
     return TextFormField(
       controller: controller,
@@ -1456,6 +1544,7 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
           borderSide: const BorderSide(color: Color(0xFF6366F1), width: 2),
         ),
         contentPadding: const EdgeInsets.all(16),
+        suffixIcon: suffixIcon,
       ),
     );
   }
@@ -1465,6 +1554,7 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
     String subject,
     String details,
     String outcome,
+    DateTime? nextFollowUpDate,
   ) async {
     try {
       final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -1476,6 +1566,8 @@ class _CustomerInteractionsScreenState extends State<CustomerInteractionsScreen>
       'subject': subject,
       'details': details,
       'outcome': outcome.isEmpty ? null : outcome,
+      if (nextFollowUpDate != null)
+        'nextFollowUp': nextFollowUpDate.toIso8601String(),
       'userAdd': userName,
       'clientTime': DateTime.now().toIso8601String(),
       });

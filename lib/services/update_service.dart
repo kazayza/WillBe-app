@@ -12,32 +12,60 @@ class UpdateService {
   static const String githubUser = 'kazayza';
   static const String repoName = 'WillBe-app';
 
-  // ① التحقق من وجود تحديث
-  static Future<void> checkForUpdate(BuildContext context) async {
+  // 🆕 متغير ثابت بيخزن آخر نتيجة فحص (عشان نعرف لو فيه تحديث بدون فحص تاني)
+  static bool hasUpdate = false;
+  static String? latestVersionAvailable;
+  static String? latestDownloadUrl;
+  static String? latestNotes;
+
+  // 🆕 فحص صامت (من غير Dialog) — بيرجع true لو فيه تحديث
+  static Future<bool> hasUpdateAvailable() async {
     try {
       PackageInfo packageInfo = await PackageInfo.fromPlatform();
       String currentVersion = packageInfo.version;
 
       final url = Uri.parse(
           'https://api.github.com/repos/$githubUser/$repoName/releases/latest');
-
       final response = await http.get(url);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
-        String latestVersion = data['tag_name'].toString().replaceAll('v', '');
+        String latestVersion =
+            data['tag_name'].toString().replaceAll('v', '');
 
         if (_isNewer(latestVersion, currentVersion)) {
-          final downloadUrl = data['assets'][0]['browser_download_url'];
-
-          if (context.mounted) {
-            _showUpdateDialog(
-                context, latestVersion, downloadUrl, data['body']);
-          }
+          hasUpdate = true;
+          latestVersionAvailable = latestVersion;
+          latestDownloadUrl = data['assets'][0]['browser_download_url'];
+          latestNotes = data['body'];
+          return true;
         }
       }
     } catch (e) {
       debugPrint('Update check failed: $e');
+    }
+    hasUpdate = false;
+    return false;
+  }
+
+  // ① التحقق من وجود تحديث
+  static Future<void> checkForUpdate(BuildContext context) async {
+    final hasNewUpdate = await hasUpdateAvailable();
+
+    if (hasNewUpdate && context.mounted) {
+      _showUpdateDialog(context, latestVersionAvailable!,
+          latestDownloadUrl!, latestNotes);
+    }
+  }
+
+  // 🆕 عرض الدايلوج لو فيه تحديث مخزّن (من غير فحص تاني)
+  static Future<void> showUpdateDialogIfNeeded(BuildContext context) async {
+    if (hasUpdate &&
+        latestVersionAvailable != null &&
+        latestDownloadUrl != null &&
+        context.mounted) {
+      _showUpdateDialog(
+          context, latestVersionAvailable!, latestDownloadUrl!, latestNotes);
     }
   }
 
@@ -75,101 +103,117 @@ class UpdateService {
   // ④ تحميل وتثبيت التحديث
   static Future<void> _downloadAndInstall(
       BuildContext context, String downloadUrl) async {
-    // طلب الصلاحيات
-    bool hasPermission = await _requestPermissions();
-    if (!hasPermission) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('يجب منح صلاحية التثبيت')),
-        );
-      }
-      return;
-    }
-
-    // متغيرات التحميل
+    // ✅ عرض شاشة التحميل أولاً (قبل طلب الصلاحيات)
     double progress = 0;
-    bool isDownloading = true;
-    String statusText = 'جاري بدء التحميل...';
+    String statusText = 'جاري التحميل...';
+    bool dialogOpen = true;
 
     // عرض شاشة التحميل
-    if (context.mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
-          return StatefulBuilder(
-            builder: (context, setState) {
-              // بدء التحميل
-              if (isDownloading) {
-                isDownloading = false;
-                _startDownload(
-                  downloadUrl: downloadUrl,
-                  onProgress: (received, total) {
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            // بدء التحميل مرة واحدة
+            if (dialogOpen) {
+              dialogOpen = false;
+              // نبدأ التحميل مباشرة (من غير طلب صلاحيات في البداية)
+              _startDownload(
+                downloadUrl: downloadUrl,
+                onProgress: (received, total) {
+                  if (context.mounted) {
                     setState(() {
                       progress = received / total;
                       statusText =
                           '${(received / 1024 / 1024).toStringAsFixed(1)} MB / ${(total / 1024 / 1024).toStringAsFixed(1)} MB';
                     });
-                  },
-                  onComplete: (filePath) {
-                    Navigator.of(ctx).pop();
-                    _installApk(filePath);
-                  },
-                  onError: (error) {
-                    Navigator.of(ctx).pop();
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('فشل التحميل: $error')),
-                      );
-                    }
-                  },
-                );
-              }
-
-              return AlertDialog(
-                title: const Row(
-                  children: [
-                    Icon(Icons.downloading, color: Color(0xFF6366F1)),
-                    SizedBox(width: 10),
-                    Text('جاري التحميل'),
-                  ],
-                ),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const SizedBox(height: 10),
-                    LinearProgressIndicator(
-                      value: progress,
-                      backgroundColor: Colors.grey[300],
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                          Color(0xFF6366F1)),
-                      minHeight: 10,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    const SizedBox(height: 15),
-                    Text(
-                      '${(progress * 100).toStringAsFixed(1)}%',
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF6366F1),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      statusText,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                  ],
-                ),
+                  }
+                },
+                onComplete: (filePath) async {
+                  // ✅ التحميل خلص → نقفل الـ Dialog → نطلب الصلاحية → نثبت
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                  }
+                  await _installWithPermission(context, filePath);
+                },
+                onError: (error) {
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('فشل التحميل: $error')),
+                    );
+                  }
+                },
               );
-            },
+            }
+
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.downloading, color: Color(0xFF6366F1)),
+                  SizedBox(width: 10),
+                  Text('جاري التحميل'),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  LinearProgressIndicator(
+                    value: progress,
+                    backgroundColor: Colors.grey[300],
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                        Color(0xFF6366F1)),
+                    minHeight: 10,
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  const SizedBox(height: 15),
+                  Text(
+                    '${(progress * 100).toStringAsFixed(1)}%',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF6366F1),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    statusText,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.grey[600],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // ✅ طلب الصلاحية + التثبيت (بعد اكتمال التحميل)
+  static Future<void> _installWithPermission(
+      BuildContext context, String filePath) async {
+    try {
+      // طلب صلاحية التثبيت
+      bool hasPermission = await _requestPermissions();
+      if (!hasPermission) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('يجب منح صلاحية التثبيت')),
           );
-        },
-      );
+        }
+        return;
+      }
+
+      // تثبيت الـ APK
+      await _installApk(filePath);
+    } catch (e) {
+      debugPrint('خطأ في التثبيت: $e');
     }
   }
 

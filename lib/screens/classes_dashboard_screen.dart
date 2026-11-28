@@ -5,6 +5,7 @@ import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/employees_provider.dart';
 import '../providers/children_provider.dart';
+import '../services/api_service.dart';
 import 'class_details_screen.dart';
 
 class ClassesDashboardScreen extends StatefulWidget {
@@ -233,6 +234,7 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
+        // 🆕 زر الفصول المحذوفة
         IconButton(
           icon: Container(
             padding: const EdgeInsets.all(8),
@@ -240,7 +242,32 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
               color: Colors.white.withOpacity(0.2),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+            child: const Icon(Icons.delete_sweep_rounded, color: Colors.white, size: 20),
+          ),
+          onPressed: () => _showDeletedClassesDialog(),
+          tooltip: 'الفصول المحذوفة',
+        ),
+        // 🆕 زر الإفراغ (الأرشفة)
+        IconButton(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.archive_rounded, color: Colors.white, size: 20),
+          ),
+          onPressed: () => _showArchiveDialog(isDark),
+          tooltip: 'إفراغ الفصول (أرشفة)',
+        ),
+        IconButton(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.refresh_rounded, color: Colors.white, size:20),
           ),
           onPressed: _refresh,
         ),
@@ -449,10 +476,38 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: Icon(Icons.edit_rounded, color: Colors.grey[400]),
-                    onPressed: () => _showAddEditClassDialog(classData: cls),
-                    tooltip: "تعديل الفصل",
+                  PopupMenuButton<String>(
+                    icon: Icon(Icons.more_vert_rounded, color: Colors.grey[500]),
+                    tooltip: "خيارات الفصل",
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        _showAddEditClassDialog(classData: cls);
+                      } else if (value == 'delete') {
+                        _showDeleteClassDialog(cls);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.edit_rounded, size: 18, color: Color(0xFF6366F1)),
+                            const SizedBox(width: 8),
+                            Text('تعديل', style: TextStyle(color: Colors.grey[700])),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.delete_rounded, size: 18, color: Color(0xFFEF4444)),
+                            const SizedBox(width: 8),
+                            Text('حذف', style: TextStyle(color: Colors.grey[700])),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -535,25 +590,38 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                 color: isDark ? Colors.black.withOpacity(0.2) : const Color(0xFFF5F5F5),
                 borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
               ),
-              child: Row(
+              child: Column(
                 children: [
-                  Expanded(
-                    child: _buildActionButton(
-                      label: "تسكين طالب",
-                      icon: Icons.person_add_alt_1_rounded,
-                      color: const Color(0xFF6366F1),
-                      onTap: isFull ? null : () => _showAssignStudentDialog(cls),
-                      disabled: isFull,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildActionButton(
+                          label: "تسكين طالب",
+                          icon: Icons.person_add_alt_1_rounded,
+                          color: const Color(0xFF6366F1),
+                          onTap: isFull ? null : () => _showAssignStudentDialog(cls),
+                          disabled: isFull,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildActionButton(
+                          label: "تعيين مدرس",
+                          icon: Icons.assignment_ind_rounded,
+                          color: const Color(0xFFF59E0B),
+                          onTap: () => _showAssignTeacherDialog(cls),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildActionButton(
-                      label: "تعيين مدرس",
-                      icon: Icons.assignment_ind_rounded,
-                      color: const Color(0xFFF59E0B),
-                      onTap: () => _showAssignTeacherDialog(cls),
-                    ),
+                  const SizedBox(height: 10),
+                  // 🆕 زر أرشفة حسب النشاط
+                  _buildActionButton(
+                    label: "أرشفة النشاط",
+                    icon: Icons.archive_rounded,
+                    color: const Color(0xFFEF4444),
+                    onTap: current > 0 ? () => _showArchiveClassActivityDialog(cls) : null,
+                    disabled: current == 0,
                   ),
                 ],
               ),
@@ -641,7 +709,410 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
 
   // ==================== Dialogs ====================
 
-  void _showAddEditClassDialog({Map<String, dynamic>? classData}) {
+  // 🆕 إفراغ الفصول (أرشفة)
+  void _showArchiveDialog(bool isDark) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    String scope = 'branch'; // الافتراضي: الفرع الحالي
+    String? selectedActivity;
+    List<dynamic> activities = [];
+    bool isLoadingActivities = true;
+
+    // جلب الأنشطة
+    ApiService.getClassActivities().then((list) {
+      if (mounted) {
+        setState(() {
+          activities = list;
+          isLoadingActivities = false;
+        });
+      }
+    });
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (_, setState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.archive_rounded, color: Color(0xFFF59E0B)),
+              ),
+              const SizedBox(width: 12),
+              const Text('إفراغ الفصول (أرشفة)'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'هيتم أرشفة الأطفال النشطين في الفصول المحددة. البيانات مش هتتحذف — هتفضل في السجل.',
+                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 16),
+              // نطاق الإفراغ
+              RadioListTile<String>(
+                value: 'branch',
+                groupValue: scope,
+                onChanged: (v) => setState(() => scope = v!),
+                title: const Text('الفرع الحالي'),
+                activeColor: const Color(0xFFF59E0B),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              RadioListTile<String>(
+                value: 'activity',
+                groupValue: scope,
+                onChanged: (v) => setState(() => scope = v!),
+                title: const Text('نشاط معين'),
+                activeColor: const Color(0xFFF59E0B),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              RadioListTile<String>(
+                value: 'all',
+                groupValue: scope,
+                onChanged: (v) => setState(() => scope = v!),
+                title: const Text('كل الفروع'),
+                activeColor: const Color(0xFFF59E0B),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+              // اختيار النشاط (لو النطاق = نشاط)
+              if (scope == 'activity') ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: selectedActivity,
+                  decoration: InputDecoration(
+                    labelText: 'اختر النشاط',
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  items: activities.map<DropdownMenuItem<String>>((a) {
+                    final name = a['activityName']?.toString() ?? '';
+                    return DropdownMenuItem<String>(value: name, child: Text(name));
+                  }).toList(),
+                  onChanged: (v) => setState(() => selectedActivity = v),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                if (scope == 'activity' && selectedActivity == null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('اختر النشاط أولاً')),
+                  );
+                  return;
+                }
+
+                // تأكيد نهائي
+                final confirm = await showDialog<bool>(
+                  context: dialogContext,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('تأكيد الإفراغ'),
+                    content: const Text('هل أنت متأكد؟ سيتم أرشفة كل الأطفال النشطين في هذا النطاق.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لا')),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+                        child: const Text('نعم، أفرغ', style: TextStyle(color: Colors.white)),
+                      ),
+                    ],
+                  ),
+                );
+
+                if (confirm != true) return;
+
+                try {
+                  final user = authProvider.user?.fullName ?? 'System';
+                  final result = await ApiService.archiveClasses(
+                    scope: scope,
+                    branchId: _selectedBranchId,
+                    activityKind: selectedActivity,
+                    userEdit: user,
+                  );
+                  Navigator.pop(dialogContext);
+                  _showSnackBar(result['message'] ?? 'تم الإفراغ ✅');
+                  _refresh();
+                } catch (e) {
+                  Navigator.pop(dialogContext);
+                  _showSnackBar(e.toString().replaceAll('Exception: ', ''), isError: true);
+                }
+              },
+              child: const Text('إفراغ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 🆕 أرشفة نشاط معين في فصل معين
+  void _showArchiveClassActivityDialog(dynamic cls) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final classId = cls['Class_ID'];
+    final className = cls['ClassName'] ?? 'الفصل';
+
+    List<dynamic> activeActivities = [];
+    String? selectedActivity;
+    bool isLoadingActivities = true;
+
+    // جلب الأنشطة النشطة في الفصل
+    ApiService.getClassActiveActivities(classId).then((list) {
+      if (mounted) {
+        setState(() {
+          activeActivities = list;
+          isLoadingActivities = false;
+          if (list.isNotEmpty) {
+            selectedActivity = list.first['activityName']?.toString();
+          }
+        });
+      }
+    });
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (_, setState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.archive_rounded, color: Color(0xFFEF4444)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'أرشفة نشاط في "$className"',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'اختر النشاط اللي عايز تأرشف الأطفال بتوعه في الفصل ده:',
+                style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 16),
+              if (isLoadingActivities)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              else if (activeActivities.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[100],
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'لا يوجد أطفال نشطين في هذا الفصل',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                )
+              else
+                ...activeActivities.map((a) {
+                  final name = a['activityName']?.toString() ?? '';
+                  final count = a['childCount'] ?? 0;
+                  final isSelected = selectedActivity == name;
+                  return RadioListTile<String>(
+                    value: name,
+                    groupValue: selectedActivity,
+                    onChanged: (v) => setState(() => selectedActivity = v),
+                    title: Text(name),
+                    subtitle: Text('$count طفل'),
+                    activeColor: const Color(0xFFEF4444),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    secondary: Icon(
+                      name == 'دراسة' ? Icons.school_rounded : Icons.emoji_events_rounded,
+                      color: isSelected ? const Color(0xFFEF4444) : Colors.grey,
+                    ),
+                  );
+                }),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFEF4444),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: (selectedActivity == null) ? null : () async {
+                // تأكيد نهائي
+                final confirm = await showDialog<bool>(
+                  context: dialogContext,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('تأكيد الأرشفة'),
+                    content: Text(
+                      'سيتم أرشفة كل الأطفال في نشاط "$selectedActivity" في هذا الفصل. متأكد؟',
+                    ),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('لا')),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+                        child: const Text('نعم، أرشف', style: TextStyle(color: Colors.white)),
+                      ),
+                    ],
+                  ),
+                );
+
+                if (confirm != true) return;
+
+                try {
+                  final user = authProvider.user?.fullName ?? 'System';
+                  final result = await ApiService.archiveClasses(
+                    scope: 'class',
+                    classId: classId,
+                    activityKind: selectedActivity,
+                    userEdit: user,
+                  );
+                  Navigator.pop(dialogContext);
+                  _showSnackBar(result['message'] ?? 'تمت الأرشفة ✅');
+                  _refresh();
+                } catch (e) {
+                  Navigator.pop(dialogContext);
+                  _showSnackBar(e.toString().replaceAll('Exception: ', ''), isError: true);
+                }
+              },
+              child: const Text('أرشفة'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 🆕 حذف فصل (Soft Delete)
+  void _showDeleteClassDialog(dynamic cls) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final className = cls['ClassName'] ?? 'الفصل';
+    final classId = cls['Class_ID'];
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.delete_rounded, color: Color(0xFFEF4444)),
+            ),
+            const SizedBox(width: 12),
+            const Text('حذف الفصل', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'هل أنت متأكد من حذف فصل "$className"؟',
+              style: const TextStyle(fontSize: 14),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 16, color: Colors.orange[700]),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'الحذف مؤقت — يمكنك استرجاع الفصل لاحقاً من "الفصول المحذوفة".',
+                      style: TextStyle(fontSize: 12, color: Colors.orange[800]),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              try {
+                final user = authProvider.user?.fullName ?? 'System';
+                final result = await ApiService.deleteClass(
+                  classId: classId,
+                  userEdit: user,
+                );
+                Navigator.pop(dialogContext);
+                _showSnackBar(result['message'] ?? 'تم حذف الفصل ✅');
+                _refresh();
+              } catch (e) {
+                Navigator.pop(dialogContext);
+                _showSnackBar(e.toString().replaceAll('Exception: ', ''), isError: true);
+              }
+            },
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // 🆕 عرض الفصول المحذوفة (مع استرجاع)
+  void _showDeletedClassesDialog() {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => _DeletedClassesDialog(
+        branchId: _selectedBranchId,
+        onRestored: _refresh,
+      ),
+    );
+  }
+
+  void _showAddEditClassDialog({Map<String, dynamic>? classData}) async {
   final isEdit = classData != null;
   final currentStudents = classData?['CurrentStudentCount'] ?? 0;
 
@@ -825,9 +1296,18 @@ void _showAssignStudentDialog(dynamic cls) {
   List<dynamic> filteredChildren = List.from(unassigned);
   List<dynamic> currentChildrenLocal = List.from(classesProvider.classChildren);
   bool isLoading = false;
+  String? selectedActivity = 'دراسة'; // 🆕 النشاط الافتراضي
+  List<dynamic> activities = [{'activityName': 'دراسة'}]; // 🆕 قائمة الأنشطة
   
   final notesController = TextEditingController();
   final searchController = TextEditingController();
+
+  // 🆕 جلب الأنشطة
+  ApiService.getClassActivities().then((list) {
+    if (mounted && list.isNotEmpty) {
+      setState(() => activities = list);
+    }
+  });
 
   showDialog(
     context: context,
@@ -1050,6 +1530,26 @@ void _showAssignStudentDialog(dynamic cls) {
                         isDense: true,
                       ),
                     ),
+                    const SizedBox(height: 12),
+
+                    // 🆕 نوع النشاط (على التسكين)
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedActivity,
+                      decoration: InputDecoration(
+                        labelText: "نوع النشاط",
+                        prefixIcon: const Icon(Icons.category_outlined, size: 20),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        isDense: true,
+                      ),
+                      items: activities.map<DropdownMenuItem<String>>((a) {
+                        final name = a['activityName']?.toString() ?? '';
+                        return DropdownMenuItem<String>(
+                          value: name,
+                          child: Text(name),
+                        );
+                      }).toList(),
+                      onChanged: (v) => setState(() => selectedActivity = v),
+                    ),
                   ],
                 ],
               ),
@@ -1087,6 +1587,7 @@ void _showAssignStudentDialog(dynamic cls) {
                       classId: classId,
                       branchId: branchId,
                       notes: notesController.text,
+                      activityKind: selectedActivity,
                       userAdd: user,
                     );
 
@@ -1838,4 +2339,223 @@ Widget _buildSummaryDivider(bool isDark) {
   );
 }
 
+}
+// ═══════════════════════════════════════════════════════════════
+// 🗑️ Dialog الفصول المحذوفة (StatefulWidget مستقل)
+//    عشان الـ setState يشتغل صح جوه الـ Dialog
+// ═══════════════════════════════════════════════════════════════
+class _DeletedClassesDialog extends StatefulWidget {
+  final int? branchId;
+  final VoidCallback onRestored;
+
+  const _DeletedClassesDialog({
+    required this.branchId,
+    required this.onRestored,
+  });
+
+  @override
+  State<_DeletedClassesDialog> createState() => _DeletedClassesDialogState();
+}
+
+class _DeletedClassesDialogState extends State<_DeletedClassesDialog> {
+  List<dynamic> _deletedClasses = [];
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadData();
+  }
+
+  Future<void> _loadData() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final list = await ApiService.getDeletedClasses(branchId: widget.branchId);
+      if (mounted) {
+        setState(() {
+          _deletedClasses = list;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _restoreClass(dynamic cls) async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    try {
+      final user = authProvider.user?.fullName ?? 'System';
+      final result = await ApiService.restoreClass(
+        classId: cls['Class_ID'],
+        userEdit: user,
+      );
+      if (mounted) {
+        setState(() {
+          _deletedClasses.remove(cls);
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['message'] ?? 'تم الاسترجاع'),
+            backgroundColor: const Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        widget.onRestored();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('فشل الاسترجاع: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF8B5CF6).withOpacity(0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.delete_sweep_rounded, color: Color(0xFF8B5CF6)),
+          ),
+          const SizedBox(width: 12),
+          const Text('الفصول المحذوفة',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        ],
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: _isLoading
+            ? const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            : _error != null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline_rounded,
+                          size: 50, color: Colors.red[300]),
+                      const SizedBox(height: 12),
+                      Text('فشل تحميل البيانات',
+                          style: TextStyle(color: Colors.grey[600])),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: _loadData,
+                        child: const Text('إعادة المحاولة'),
+                      ),
+                    ],
+                  )
+                : _deletedClasses.isEmpty
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_circle_outline_rounded,
+                              size: 50, color: Colors.green[300]),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'لا يوجد فصول محذوفة',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ],
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: _deletedClasses.map((cls) {
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.grey[50],
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.grey[200]!),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(8),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          const Color(0xFFEF4444).withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(Icons.meeting_room_rounded,
+                                        color: Color(0xFFEF4444), size: 18),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cls['ClassName'] ?? 'فصل',
+                                          style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.bold),
+                                        ),
+                                        if (cls['branchName'] != null)
+                                          Text(
+                                            cls['branchName'],
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.grey[600]),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  ElevatedButton.icon(
+                                    onPressed: () => _restoreClass(cls),
+                                    icon: const Icon(Icons.restore_rounded,
+                                        size: 16),
+                                    label: const Text('استرجاع'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF10B981),
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 6),
+                                      textStyle: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إغلاق'),
+        ),
+      ],
+    );
+  }
 }

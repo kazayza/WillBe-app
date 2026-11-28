@@ -740,6 +740,7 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
             children: [
               // اختيار الفصل
               DropdownButtonFormField<int>(
+                isExpanded: true,
                 decoration: InputDecoration(
                   labelText: "اختر الفصل الجديد",
                   border: OutlineInputBorder(
@@ -751,6 +752,7 @@ class _ClassDetailsScreenState extends State<ClassDetailsScreen>
                     value: cls['Class_ID'],
                     child: Text(
                       "${cls['ClassName']} (${cls['RemainingSeats']} أماكن)",
+                      overflow: TextOverflow.ellipsis,
                     ),
                   );
                 }).toList(),

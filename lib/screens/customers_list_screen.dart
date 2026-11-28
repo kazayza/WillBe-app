@@ -91,16 +91,31 @@ class _CustomersListScreenState extends State<CustomersListScreen>
     }
   }
 
+  // 🆕 تطبيع عربي للبحث (إزالة تأثير الهمزات والتشكيل)
+  String _normalizeArabic(String text) {
+    if (text.isEmpty) return text;
+    return text
+        .replaceAll(RegExp(r'[أإآ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي')
+        .replaceAll(RegExp(r'[ًٌٍَُِّْ]'), '')
+        .toLowerCase();
+  }
+
   void _filterCustomers() {
     setState(() {
       _filteredCustomers = _customers.where((cust) {
-        final name = (cust['FullName'] ?? '').toString().toLowerCase();
-        final phone = (cust['Phone'] ?? '').toString().toLowerCase();
-        final email = (cust['Email'] ?? '').toString().toLowerCase();
-        final query = _searchController.text.toLowerCase();
+        final name = (cust['FullName'] ?? '').toString();
+        final phone = (cust['Phone'] ?? '').toString();
+        final email = (cust['Email'] ?? '').toString();
+        final query = _searchController.text;
 
-        final matchesSearch = name.contains(query) || 
-                              phone.contains(query) || 
+        // 🆕 بحث ذكي من غير همزات
+        final nName = _normalizeArabic(name);
+        final nQuery = _normalizeArabic(query);
+
+        final matchesSearch = nName.contains(nQuery) ||
+                              phone.contains(query) ||
                               email.contains(query);
 
         if (_selectedStatus == 'الكل') return matchesSearch;

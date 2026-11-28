@@ -18,6 +18,7 @@ import 'providers/financial_settings_provider.dart';
 import 'providers/expenses_kpi_provider.dart';
 import 'providers/debt_provider.dart';
 import 'providers/report_income_kind_provider.dart';  // ✅ أضف هذا
+import 'providers/font_provider.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 
@@ -71,6 +72,9 @@ void main() async {
         ChangeNotifierProvider(create: (_) => DebtProvider()),
         // ✅ أضف Provider الجديد هنا
         ChangeNotifierProvider(create: (_) => ReportIncomeKindProvider()),
+        ChangeNotifierProvider<FontProvider>(
+          create: (_) => FontProvider()..load(),
+        ),
       ],
       child: const WillBeeApp(),
     ),
@@ -83,9 +87,14 @@ class WillBeeApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final themeProvider = Provider.of<ThemeProvider>(context);
+    final fontProvider = Provider.of<FontProvider>(context);
 
     const primaryBlue = Color(0xFF4AA3F8);
     const accentYellow = Color(0xFFFFE600);
+
+    // 🔤 الخط المختار + حجمه
+    final selectedFont = fontProvider.fontFamily;
+    final fontScale = fontProvider.fontScale;
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -101,6 +110,16 @@ supportedLocales: const [
 ],
 //locale: const Locale('ar', 'EG'),
 
+      // 🔤 تطبيق حجم الخط على كل الشاشات
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(fontScale),
+          ),
+          child: child!,
+        );
+      },
+
       // Light Theme
       theme: ThemeData(
         useMaterial3: true,
@@ -112,7 +131,10 @@ supportedLocales: const [
           secondary: accentYellow,
           brightness: Brightness.light,
         ),
-        textTheme: GoogleFonts.cairoTextTheme(ThemeData.light().textTheme),
+        textTheme: GoogleFonts.getTextTheme(
+          selectedFont,
+          ThemeData.light().textTheme,
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: primaryBlue,
           foregroundColor: Colors.white,
@@ -132,7 +154,10 @@ supportedLocales: const [
           brightness: Brightness.dark,
           surface: const Color(0xFF1E1E1E),
         ),
-        textTheme: GoogleFonts.cairoTextTheme(ThemeData.dark().textTheme),
+        textTheme: GoogleFonts.getTextTheme(
+          selectedFont,
+          ThemeData.dark().textTheme,
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFF1F1F1F),
           foregroundColor: Colors.white,

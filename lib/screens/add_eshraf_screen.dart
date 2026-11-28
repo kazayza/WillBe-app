@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
+import '../widgets/employee_search_field.dart';
 
 class AddEshrafScreen extends StatefulWidget {
   const AddEshrafScreen({Key? key}) : super(key: key);
@@ -736,130 +737,11 @@ Widget _buildDatePicker({
     });
   }
 
-  void _showEmployeeBottomSheet() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) {
-        final isDark = Provider.of<ThemeProvider>(context).isDark;
-        String searchQuery = '';
-
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final activeEmployees = _employees.where((e) {
-  return e['empstatus'] == true || e['empstatus'] == 1;
-}).toList();
-
-final filteredEmployees = searchQuery.isEmpty
-    ? activeEmployees
-    : activeEmployees.where((e) {
-        final name = (e['empName'] ?? '').toString().toLowerCase();
-        final job = (e['job'] ?? '').toString().toLowerCase();
-        return name.contains(searchQuery.toLowerCase()) ||
-            job.contains(searchQuery.toLowerCase());
-      }).toList();
-
-            return Container(
-              height: MediaQuery.of(context).size.height * 0.7,
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: TextField(
-                      decoration: InputDecoration(
-                        hintText: 'بحث عن موظف...',
-                        prefixIcon: const Icon(Icons.search),
-                        filled: true,
-                        fillColor: isDark ? Colors.black12 : Colors.grey.shade100,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                      onChanged: (value) {
-                        setSheetState(() => searchQuery = value);
-                      },
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      'عدد النتائج: ${filteredEmployees.length}',
-                      style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
-                    ),
-                  ),
-                  const Divider(),
-                  Expanded(
-                    child: _isLoadingEmployees
-                        ? const Center(child: CircularProgressIndicator())
-                        : filteredEmployees.isEmpty
-                            ? const Center(child: Text('لا يوجد موظفين'))
-                            : ListView.builder(
-                                itemCount: filteredEmployees.length,
-                                itemBuilder: (context, index) {
-                                  final emp = filteredEmployees[index];
-                                  final isSelected = _selectedEmployeeId == emp['ID'];
-
-                                  return ListTile(
-                                    leading: CircleAvatar(
-                                      backgroundColor: isSelected
-                                          ? Colors.blue
-                                          : (_isDeduction ? Colors.red.shade100 : Colors.green.shade100),
-                                      child: Text(
-                                        (emp['empName'] ?? '?')[0].toUpperCase(),
-                                        style: TextStyle(
-                                          color: isSelected
-                                              ? Colors.white
-                                              : (_isDeduction ? Colors.red : Colors.green),
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    title: Text(
-                                      emp['empName'] ?? '',
-                                      style: TextStyle(
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                        color: isDark ? Colors.white : Colors.black,
-                                      ),
-                                    ),
-                                    subtitle: Text(emp['job'] ?? ''),
-                                    trailing: isSelected
-                                        ? const Icon(Icons.check_circle, color: Colors.blue)
-                                        : null,
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedEmployeeId = emp['ID'];
-                                        _selectedEmployeeName = emp['empName'];
-                                        _selectedEmployeeJob = emp['job'];
-                                      });
-                                      Navigator.pop(context);
-                                      HapticFeedback.selectionClick();
-                                    },
-                                  );
-                                },
-                              ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
+  // جلب الموظفين النشطين فقط
+  List<dynamic> _getActiveEmployees() {
+    return _employees.where((e) {
+      return e['empstatus'] == true || e['empstatus'] == 1;
+    }).toList();
   }
 
   @override
@@ -930,55 +812,59 @@ final filteredEmployees = searchQuery.isEmpty
 
                     const SizedBox(height: 20),
 
-                    // اختيار الموظف
-                    InkWell(
-                      onTap: _showEmployeeBottomSheet,
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
+                    // اختيار الموظف (بحث منسدل + ميكروفون)
+                    EmployeeSearchField(
+                      employees: _getActiveEmployees(),
+                      accentColor: _isDeduction ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                      isDark: isDark,
+                      onSelected: (emp) {
+                        setState(() {
+                          _selectedEmployeeId = emp['ID'];
+                          _selectedEmployeeName = emp['empName'];
+                          _selectedEmployeeJob = emp['job'];
+                        });
+                      },
+                    ),
+
+                    // الموظف المختار (يظهر تحت حقل البحث بعد الاختيار)
+                    if (_selectedEmployeeName != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                          color: (_isDeduction ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withOpacity(0.08),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.grey.shade300),
+                          border: Border.all(
+                            color: (_isDeduction ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withOpacity(0.3),
+                          ),
                         ),
                         child: Row(
                           children: [
                             Icon(
-                              Icons.person_outline,
+                              Icons.check_circle_rounded,
+                              size: 18,
                               color: _isDeduction ? const Color(0xFFEF4444) : const Color(0xFF10B981),
                             ),
-                            const SizedBox(width: 12),
+                            const SizedBox(width: 8),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _selectedEmployeeName ?? 'اختر الموظف',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: _selectedEmployeeName != null
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                      color: _selectedEmployeeName != null
-                                          ? (isDark ? Colors.white : Colors.black87)
-                                          : Colors.grey,
-                                    ),
-                                  ),
-                                  if (_selectedEmployeeJob != null) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      _selectedEmployeeJob!,
-                                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                                    ),
-                                  ],
-                                ],
+                              child: Text(
+                                _selectedEmployeeName!,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? Colors.white : Colors.black87,
+                                ),
                               ),
                             ),
-                            const Icon(Icons.arrow_drop_down, color: Colors.grey),
+                            if (_selectedEmployeeJob != null)
+                              Text(
+                                _selectedEmployeeJob!,
+                                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                              ),
                           ],
                         ),
                       ),
-                    ),
+                    ],
 
                     const SizedBox(height: 16),
 

@@ -47,6 +47,12 @@ import 'child_income_screen.dart';
 import 'income_report_screen.dart';
 import 'salary_inquiry_screen.dart';
 import 'children_balances_screen.dart';
+import 'users_list_screen.dart';
+import 'children_review_screen.dart';
+import 'employees_salary_summary_screen.dart';
+import 'class_archive_screen.dart';
+import 'managements_screen.dart';
+import 'admin_notifications_screen.dart';
 
 
 class SectionScreensPage extends StatefulWidget {
@@ -73,6 +79,8 @@ class _SectionScreensPageState extends State<SectionScreensPage>
     // شئون الأطفال
     'frm_Child': () => const ChildrenListScreen(),
     //'frm_FullSearch': () => const ChildrenListScreen(),
+    'frm_ChildrenReview': () => const ChildrenReviewScreen(),
+    'frm_ClassArchive': () => const ClassArchiveScreen(),
     'frm_ChildNew': () => const ChildFormScreen(),
     'frmClassesDashboard':()=>const ClassesDashboardScreen(),
     'frm_absenseChild':()=>const AttendanceChildrenScreen(),
@@ -80,6 +88,7 @@ class _SectionScreensPageState extends State<SectionScreensPage>
 
     // الموارد البشرية
     'Employee List': () => const EmployeesListScreen(),
+    'frm_EmployeesSalarySummary': () => const EmployeesSalarySummaryScreen(),
     'frm_EmployeeDetails': () => const EmployeeFormScreen(),
     'frm_absenseEmp': () => const EmployeeAttendanceScreen(),
     'frm_eshraf': () => const AddEshrafScreen(),
@@ -128,6 +137,11 @@ class _SectionScreensPageState extends State<SectionScreensPage>
     //الباص
     'frm_Qbuslines': () => const BusLineChildrenScreen(),
     'frm_BusLines': () => const BusLinesManagementScreen(),
+
+    // الإعدادات
+    'frm_users': () => const UsersListScreen(),
+    'frm_Managment': () => const ManagementsScreen(),
+    'frm_AdminNotifications': () => const AdminNotificationsScreen(),
   };
 
   @override
@@ -156,9 +170,14 @@ class _SectionScreensPageState extends State<SectionScreensPage>
     final isDark = themeProvider.isDark;
 
     // فلترة الشاشات المتاحة حسب الصلاحيات
-    final availableScreens = widget.section.screens
-        .where((screen) => auth.canView(screen.formName))
-        .toList();
+    // 🆕 شاشة "إشعارات النظام" تظهر للأدمن فقط
+    final availableScreens = widget.section.screens.where((screen) {
+      if (screen.formName == 'frm_AdminNotifications') {
+        final role = auth.user?.role ?? '';
+        return role == 'Admin';
+      }
+      return auth.canView(screen.formName);
+    }).toList();
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF0F0F1E) : const Color(0xFFF5F7FA),

@@ -26,8 +26,14 @@ class _LeadsListScreenState extends State<LeadsListScreen>
   // فلتر الموظف
   List<dynamic> _assignees = [];
   int? _selectedAssigneeId;
-  String? _selectedAssigneeName;
   bool _isLoadingAssignees = false;
+
+  // فلتر الفترة (من / إلى)
+  DateTime? _fromDate;
+  DateTime? _toDate;
+
+  // فلتر المكررين
+  bool _showDuplicates = false;
 
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
@@ -146,7 +152,6 @@ class _LeadsListScreenState extends State<LeadsListScreen>
           if (myRecord != null) {
             setState(() {
               _selectedAssigneeId = empId;
-              _selectedAssigneeName = myRecord['empName'];
             });
             _filterLeads();
           }
@@ -157,17 +162,89 @@ class _LeadsListScreenState extends State<LeadsListScreen>
     }
   }
 
-  void _showErrorSnackBar(String message) {
+  // 🗑️ حذف عميل محتمل (Soft Delete)
+  Future<void> _deleteLead(dynamic lead) async {
+    final name = (lead['FullName'] ?? '---').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('حذف عميل محتمل'),
+        content: Text('هل أنت متأكد من حذف "$name"؟\nلن يظهر في القائمة بعد الحذف.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFEF4444)),
+            child: const Text('حذف', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      final userName = auth.user?.fullName ?? 'System';
+      await ApiService.delete('leads/${lead['LeadID']}', {
+        'useredit': userName,
+        'clientTime': DateTime.now().toIso8601String(),
+      });
+      if (mounted) {
+        _showErrorSnackBar('تم حذف العميل المحتمل بنجاح ✅', isSuccess: true);
+        _loadLeads();
+      }
+    } catch (e) {
+      if (mounted) _showErrorSnackBar('فشل الحذف: $e');
+    }
+  }
+
+  // 📅 اختيار تاريخ البداية
+  Future<void> _pickFromDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _fromDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      setState(() => _fromDate = picked);
+      _filterLeads();
+    }
+  }
+
+  // 📅 اختيار تاريخ النهاية
+  Future<void> _pickToDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _toDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      setState(() => _toDate = picked);
+      _filterLeads();
+    }
+  }
+
+  void _showErrorSnackBar(String message, {bool isSuccess = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.error_outline, color: Colors.white),
+            Icon(
+              isSuccess ? Icons.check_circle_rounded : Icons.error_outline,
+              color: Colors.white,
+            ),
             const SizedBox(width: 10),
             Expanded(child: Text(message)),
           ],
         ),
-        backgroundColor: const Color(0xFFEF4444),
+        backgroundColor: isSuccess ? const Color(0xFF10B981) : const Color(0xFFEF4444),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         margin: const EdgeInsets.all(16),
@@ -175,21 +252,94 @@ class _LeadsListScreenState extends State<LeadsListScreen>
     );
   }
 
+  // تطبيع رقم الموبايل (إزالة المسافات والشرطات) لمقارنة التكرار
+  String _normalizePhone(String phone) {
+    return phone.replaceAll(RegExp(r'[\s\-\+]'), '');
+  }
+
+  // 🆕 تطبيع عربي للبحث (إزالة تأثير الهمزات والتشكيل)
+  String _normalizeArabic(String text) {
+    if (text.isEmpty) return text;
+    return text
+        .replaceAll(RegExp(r'[أإآ]'), 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي')
+        .replaceAll(RegExp(r'[ًٌٍَُِّْ]'), '')
+        .toLowerCase();
+  }
+
+  // جلب الـ Leads المكررين (نفس رقم الموبايل مسجل أكتر من مرة)
+  List<dynamic> _getDuplicateLeads() {
+    final counts = <String, int>{};
+    for (final lead in _leads) {
+      final p = _normalizePhone((lead['Phone'] ?? '').toString());
+      if (p.isEmpty) continue;
+      counts[p] = (counts[p] ?? 0) + 1;
+    }
+    final dupPhones = counts.entries
+        .where((e) => e.value > 1)
+        .map((e) => e.key)
+        .toSet();
+    if (dupPhones.isEmpty) return [];
+    return _leads.where((lead) {
+      final p = _normalizePhone((lead['Phone'] ?? '').toString());
+      return dupPhones.contains(p);
+    }).toList();
+  }
+
   void _filterLeads() {
     setState(() {
       _filteredLeads = _leads.where((lead) {
-        final name = (lead['FullName'] ?? '').toString().toLowerCase();
-        final phone = (lead['Phone'] ?? '').toString().toLowerCase();
-        final source = (lead['SourceName'] ?? '').toString().toLowerCase();
-        final query = _searchController.text.toLowerCase();
+        final name = (lead['FullName'] ?? '').toString();
+        final phone = (lead['Phone'] ?? '').toString();
+        final source = (lead['SourceName'] ?? '').toString();
+        final query = _searchController.text;
+
+        // 🆕 بحث ذكي من غير همزات (أ/إ/آ → ا)
+        final nName = _normalizeArabic(name);
+        final nSource = _normalizeArabic(source);
+        final nQuery = _normalizeArabic(query);
 
         final matchesSearch =
-            name.contains(query) || phone.contains(query) || source.contains(query);
+            nName.contains(nQuery) || phone.contains(query) || nSource.contains(nQuery);
 
         final matchesAssignee =
             _selectedAssigneeId == null || lead['AssignedTo'] == _selectedAssigneeId;
 
-        if (_selectedStatus == 'الكل') return matchesSearch && matchesAssignee;
+        // فلتر الفترة (على تاريخ الإنشاء CreatedAt)
+        bool matchesDateRange = true;
+        if (_fromDate != null || _toDate != null) {
+          DateTime? createdAt;
+          try {
+            final raw = lead['CreatedAt']?.toString() ?? lead['ContactDate']?.toString();
+            if (raw != null) createdAt = DateTime.parse(raw);
+          } catch (_) {}
+          if (createdAt == null) {
+            matchesDateRange = false;
+          } else {
+            if (_fromDate != null) {
+              final from = DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day);
+              if (createdAt.isBefore(from)) matchesDateRange = false;
+            }
+            if (_toDate != null) {
+              final to = DateTime(_toDate!.year, _toDate!.month, _toDate!.day, 23, 59, 59);
+              if (createdAt.isAfter(to)) matchesDateRange = false;
+            }
+          }
+        }
+        if (!matchesDateRange) return false;
+
+        // فلتر المكررين
+        if (_showDuplicates) {
+          final dupLeads = _getDuplicateLeads();
+          final leadId = lead['LeadID'];
+          final isDup = dupLeads.any((d) => d['LeadID'] == leadId);
+          if (!isDup) return false;
+        }
+
+        if (_selectedStatus == 'الكل') {
+          return matchesSearch && matchesAssignee && matchesDateRange;
+        }
 
         if (_selectedStatus == 'متأخر') {
           final nextFollowUp = lead['NextFollowUp'];
@@ -198,6 +348,7 @@ class _LeadsListScreenState extends State<LeadsListScreen>
             final followUpDate = DateTime.parse(nextFollowUp.toString());
             return matchesSearch &&
                 matchesAssignee &&
+                matchesDateRange &&
                 followUpDate.isBefore(DateTime.now());
           } catch (_) {
             return false;
@@ -209,7 +360,7 @@ class _LeadsListScreenState extends State<LeadsListScreen>
           orElse: () => {'value': 'all'},
         );
         final status = (lead['Status'] ?? 'New').toString();
-        return matchesSearch && matchesAssignee && status == statusFilter['value'];
+        return matchesSearch && matchesAssignee && matchesDateRange && status == statusFilter['value'];
       }).toList();
     });
   }
@@ -308,6 +459,8 @@ class _LeadsListScreenState extends State<LeadsListScreen>
           physics: const BouncingScrollPhysics(),
           slivers: [
             _buildSliverAppBar(isDark),
+            // 🔁 كارت العملاء المكررين (يظهر لو فيه مكررين)
+            SliverToBoxAdapter(child: _buildDuplicatesCard(isDark)),
             // ✅ شريط الموظف المسؤول (ثابت تحت الـ AppBar)
             SliverToBoxAdapter(child: _buildAssigneeBar(isDark)),
             SliverToBoxAdapter(child: _buildSearchAndFilter(isDark)),
@@ -486,6 +639,92 @@ class _LeadsListScreenState extends State<LeadsListScreen>
   }
 
   // ============================================
+  // 🔁 كارت العملاء المكررين
+  // ============================================
+  Widget _buildDuplicatesCard(bool isDark) {
+    final duplicateCount = _getDuplicateLeads().length;
+    if (duplicateCount == 0) return const SizedBox.shrink();
+
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _showDuplicates = !_showDuplicates;
+        });
+        _filterLeads();
+      },
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          gradient: _showDuplicates
+              ? const LinearGradient(colors: [Color(0xFFF59E0B), Color(0xFFEF4444)])
+              : LinearGradient(
+                  colors: [
+                    const Color(0xFFF59E0B).withOpacity(0.15),
+                    const Color(0xFFEF4444).withOpacity(0.15),
+                  ],
+                ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _showDuplicates
+                ? Colors.transparent
+                : const Color(0xFFF59E0B).withOpacity(0.4),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: _showDuplicates
+                    ? Colors.white.withOpacity(0.2)
+                    : const Color(0xFFF59E0B).withOpacity(0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(
+                Icons.copy_rounded,
+                color: _showDuplicates ? Colors.white : const Color(0xFFF59E0B),
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'عملاء مكررون',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: _showDuplicates ? Colors.white : const Color(0xFFB45309),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'يوجد $duplicateCount عميل برقم تليفون متكرر — اضغط للفلترة',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _showDuplicates
+                          ? Colors.white.withOpacity(0.9)
+                          : const Color(0xFFB45309).withOpacity(0.8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              _showDuplicates ? Icons.visibility_rounded : Icons.filter_list_rounded,
+              color: _showDuplicates ? Colors.white : const Color(0xFFF59E0B),
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ============================================
   // ✅ شريط الموظف المسؤول
   // ============================================
   Widget _buildAssigneeBar(bool isDark) {
@@ -544,7 +783,6 @@ class _LeadsListScreenState extends State<LeadsListScreen>
                           onTap: () {
                             setState(() {
                               _selectedAssigneeId = null;
-                              _selectedAssigneeName = null;
                             });
                             _filterLeads();
                           },
@@ -567,7 +805,6 @@ class _LeadsListScreenState extends State<LeadsListScreen>
                             onTap: () {
                               setState(() {
                                 _selectedAssigneeId = empId;
-                                _selectedAssigneeName = name;
                               });
                               _filterLeads();
                             },
@@ -704,6 +941,45 @@ class _LeadsListScreenState extends State<LeadsListScreen>
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          // 📅 فلتر الفترة (من / إلى)
+          Row(
+            children: [
+              // من
+              Expanded(
+                child: _buildDateField(
+                  label: 'من',
+                  date: _fromDate,
+                  icon: Icons.calendar_today_rounded,
+                  isDark: isDark,
+                  onTap: _pickFromDate,
+                  onClear: _fromDate != null
+                      ? () {
+                          setState(() => _fromDate = null);
+                          _filterLeads();
+                        }
+                      : null,
+                ),
+              ),
+              const SizedBox(width: 10),
+              // إلى
+              Expanded(
+                child: _buildDateField(
+                  label: 'إلى',
+                  date: _toDate,
+                  icon: Icons.event_rounded,
+                  isDark: isDark,
+                  onTap: _pickToDate,
+                  onClear: _toDate != null
+                      ? () {
+                          setState(() => _toDate = null);
+                          _filterLeads();
+                        }
+                      : null,
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           // فلاتر الحالة
           SizedBox(
@@ -805,6 +1081,57 @@ class _LeadsListScreenState extends State<LeadsListScreen>
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 📅 حقل تاريخ للفلترة
+  Widget _buildDateField({
+    required String label,
+    required DateTime? date,
+    required IconData icon,
+    required bool isDark,
+    required VoidCallback onTap,
+    VoidCallback? onClear,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF252836) : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: date != null
+                ? const Color(0xFF6366F1)
+                : (isDark ? Colors.white.withOpacity(0.1) : Colors.grey.shade300),
+            width: 1.5,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: date != null ? const Color(0xFF6366F1) : Colors.grey),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                date != null ? DateFormat('yyyy-MM-dd').format(date) : label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: date != null ? FontWeight.bold : FontWeight.w500,
+                  color: date != null
+                      ? (isDark ? Colors.white : Colors.black87)
+                      : Colors.grey,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (onClear != null)
+              GestureDetector(
+                onTap: onClear,
+                child: Icon(Icons.clear_rounded, size: 16, color: Colors.grey[500]),
+              ),
           ],
         ),
       ),
@@ -1106,6 +1433,22 @@ class _LeadsListScreenState extends State<LeadsListScreen>
                                   style: TextStyle(fontSize: 10, color: Colors.grey[500])),
                             ],
                           ),
+                          const SizedBox(height: 6),
+                          GestureDetector(
+                            onTap: () => _deleteLead(lead),
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444).withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 16,
+                                color: Color(0xFFEF4444),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -1349,7 +1692,6 @@ class _LeadsListScreenState extends State<LeadsListScreen>
                 setState(() {
                   _selectedStatus = 'الكل';
                   _selectedAssigneeId = null;
-                  _selectedAssigneeName = null;
                 });
                 _filterLeads();
               },

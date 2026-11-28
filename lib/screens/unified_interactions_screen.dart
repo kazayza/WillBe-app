@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
+import '../widgets/mic_speech_button.dart';
 import 'lead_details_screen.dart';
 import 'customer_details_screen.dart';
 
@@ -399,6 +400,7 @@ void _showAddInteractionSheet() {
   final detailsController = TextEditingController();
   String outcome = 'Pending';
   bool isSaving = false;
+  DateTime? nextFollowUpDate;
 
   showModalBottomSheet(
     context: context,
@@ -583,6 +585,10 @@ void _showAddInteractionSheet() {
                               borderRadius: BorderRadius.circular(14),
                               borderSide: BorderSide.none,
                             ),
+                            suffixIcon: MicSpeechButton(
+                              controller: detailsController,
+                              isDark: isDark,
+                            ),
                           ),
                         ),
 
@@ -607,6 +613,79 @@ void _showAddInteractionSheet() {
                             _buildOutcomeChip('معاودة الاتصال', 'Callback', outcome, const Color(0xFF3B82F6), isDark, () => setModalState(() => outcome = 'Callback')),
                             _buildOutcomeChip('تم الإغلاق', 'Closed', outcome, const Color(0xFF8B5CF6), isDark, () => setModalState(() => outcome = 'Closed')),
                           ],
+                        ),
+
+                        const SizedBox(height: 24),
+
+                        // 📅 ميعاد المتابعة الجاية (اختياري)
+                        Text(
+                          'ميعاد المتابعة الجاية (اختياري)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white : Colors.black87,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () async {
+                            final now = DateTime.now();
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: nextFollowUpDate ?? now.add(const Duration(days: 1)),
+                              firstDate: now,
+                              lastDate: DateTime(now.year + 2),
+                            );
+                            if (picked != null) {
+                              setModalState(() {
+                                nextFollowUpDate = DateTime(
+                                  picked.year, picked.month, picked.day, 10);
+                              });
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF252836) : Colors.grey[100],
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: nextFollowUpDate != null
+                                    ? const Color(0xFF6366F1)
+                                    : Colors.transparent,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.event_rounded,
+                                  size: 20,
+                                  color: nextFollowUpDate != null
+                                      ? const Color(0xFF6366F1)
+                                      : Colors.grey,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    nextFollowUpDate != null
+                                        ? DateFormat('EEEE، d MMMM yyyy', 'ar').format(nextFollowUpDate!)
+                                        : 'حدد ميعاد المتابعة الجاية',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: nextFollowUpDate != null ? FontWeight.bold : FontWeight.w500,
+                                      color: nextFollowUpDate != null
+                                          ? (isDark ? Colors.white : Colors.black87)
+                                          : Colors.grey[500],
+                                    ),
+                                  ),
+                                ),
+                                if (nextFollowUpDate != null)
+                                  GestureDetector(
+                                    onTap: () => setModalState(() => nextFollowUpDate = null),
+                                    child: Icon(Icons.clear_rounded, size: 18, color: Colors.grey[500]),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -653,6 +732,8 @@ void _showAddInteractionSheet() {
   'subject': subjectController.text,
   'details': detailsController.text,
   'outcome': outcome,
+  if (nextFollowUpDate != null)
+    'nextFollowUp': nextFollowUpDate!.toIso8601String(),
   'interactionDate': DateTime.now().toIso8601String(),
 });
 

@@ -18,6 +18,7 @@ import 'employee_attendance_screen.dart';
 import 'expenses_list_screen.dart';
 import 'section_screens_page.dart'; 
 import 'change_password_screen.dart';
+import 'font_settings_screen.dart';
 import 'notifications_screen.dart';
 import 'tasks_list_screen.dart';
 import 'add_expense_screen.dart';
@@ -44,6 +45,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   List<Map<String, dynamic>> _todayBirthdays = [];
   List<Map<String, dynamic>> _upcomingBirthdays = [];
   final List<Map<String, dynamic>> _alerts = [];
+  bool _hasUpdate = false; // 🆕 حالة وجود تحديث
 
   // Animation Controllers
   late AnimationController _fadeController;
@@ -126,7 +128,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       setState(() => isLoading = false);
       _fadeController.forward();
       _slideController.forward();
-      UpdateService.checkForUpdate(context);
+      _checkForUpdates();
+    }
+  }
+
+  // 🆕 فحص التحديث: يحدّث الشارة + يعرض الدايلوج لو فيه تحديث
+  Future<void> _checkForUpdates() async {
+    final hasUpdate = await UpdateService.hasUpdateAvailable();
+    if (mounted && hasUpdate != _hasUpdate) {
+      setState(() => _hasUpdate = hasUpdate);
+    }
+
+    // ✅ الدايلوج التلقائي لو فيه تحديث (زي ما كان)
+    if (mounted && hasUpdate) {
+      UpdateService.showUpdateDialogIfNeeded(context);
     }
   }
 
@@ -2575,6 +2590,36 @@ Widget _buildDrawer(AuthProvider auth, dynamic user, bool isDark) {
                 _buildDrawerSectionTitle("الإعدادات", isDark),
                 const SizedBox(height: 10),
 
+                // 🔄 تحديث التطبيق (مع شارة حمراء لو فيه تحديث)
+                _buildDrawerItem(
+                  icon: Icons.system_update_rounded,
+                  title: "تحديث التطبيق",
+                  color: const Color(0xFF10B981),
+                  isDark: isDark,
+                  showBadge: _hasUpdate,
+                  onTap: () {
+                    Navigator.pop(context);
+                    UpdateService.checkForUpdate(context);
+                  },
+                ),
+
+                // 🔤 إعدادات الخط والحجم
+                _buildDrawerItem(
+                  icon: Icons.format_size_rounded,
+                  title: "الخط وحجمه",
+                  color: const Color(0xFF6366F1),
+                  isDark: isDark,
+                  onTap: () {
+                    Navigator.pop(context);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const FontSettingsScreen(),
+                      ),
+                    );
+                  },
+                ),
+
                 // تغيير كلمة المرور
                 _buildDrawerItem(
                   icon: Icons.lock_reset_rounded,
@@ -2694,6 +2739,7 @@ Widget _buildDrawerSectionTitle(String title, bool isDark) {
     required bool isDark,
     required VoidCallback onTap,
     bool isSelected = false,
+    bool showBadge = false,
   }) {
     return GestureDetector(
       onTap: onTap,
@@ -2706,13 +2752,34 @@ Widget _buildDrawerSectionTitle(String title, bool isDark) {
         ),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isSelected ? color : color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: isSelected ? Colors.white : color, size: 20),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isSelected ? color : color.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: isSelected ? Colors.white : color, size: 20),
+                ),
+                if (showBadge)
+                  Positioned(
+                    top: -4,
+                    left: -4,
+                    child: Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+                            width: 2),
+                      ),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(width: 14),
             Text(
@@ -2723,6 +2790,23 @@ Widget _buildDrawerSectionTitle(String title, bool isDark) {
                 color: isSelected ? color : (isDark ? Colors.white : Colors.black87),
               ),
             ),
+            const Spacer(),
+            if (showBadge)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'جديد',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
           ],
         ),
       ),

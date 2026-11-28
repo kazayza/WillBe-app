@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>يحتاج التطبيق الوصول إلى الميكروفون لتحويل الكلام إلى نص في تسجيل التواصل</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>يحتاج التطبيق التعرف على الكلام لتحويله إلى نص في تسجيل التواصل</string>
 </dict>
 </plist>

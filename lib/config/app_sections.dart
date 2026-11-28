@@ -96,6 +96,8 @@ class AppSections {
       'frm_absenseChild',
       'frmClassesDashboard',
       'frm_ChildIncome',
+      'frm_ChildrenReview',
+      'frm_ClassArchive',
     ],
     screens: [
       //SubScreen(
@@ -103,6 +105,16 @@ class AppSections {
         //title: 'بحث عن الأطفال',
         //icon: Icons.search_rounded,
       //),
+      SubScreen(
+        formName: 'frm_ChildrenReview',
+        title: 'أطفال محتاجين مراجعة',
+        icon: Icons.fact_check_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_ClassArchive',
+        title: 'أرشيف الفصول',
+        icon: Icons.archive_rounded,
+      ),
       SubScreen(
         formName: 'frm_ChildNew',
         title: 'تسجيل طفل جديد',
@@ -156,12 +168,18 @@ class AppSections {
       'frm_eshraf',
       'frm_AllEshraf',
       'frm_eshrafOnly',
+      'frm_EmployeesSalarySummary',
     ],
     screens: [
       SubScreen(
         formName: 'Employee List',
         title: 'قائمة الموظفين',
         icon: Icons.people_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_EmployeesSalarySummary',
+        title: 'ملخص الموظفين النشطين',
+        icon: Icons.table_chart_rounded,
       ),
       
       SubScreen(
@@ -540,6 +558,7 @@ class AppSections {
     permissionKeys: [
       'frm_users',
       'frm_company',
+      'frm_Managment',
     ],
     screens: [
       SubScreen(
@@ -548,14 +567,19 @@ class AppSections {
         icon: Icons.manage_accounts_rounded,
       ),
       SubScreen(
+        formName: 'frm_Managment',
+        title: 'الإدارات',
+        icon: Icons.account_tree_rounded,
+      ),
+      SubScreen(
         formName: 'frm_company',
         title: 'بيانات الحضانة',
         icon: Icons.business_rounded,
       ),
       SubScreen(
-        formName: 'frm_Managment',
-        title: 'الإدارات',
-        icon: Icons.account_tree_rounded,
+        formName: 'frm_AdminNotifications',
+        title: 'إشعارات النظام (أدمن)',
+        icon: Icons.notifications_active_rounded,
       ),
       SubScreen(
         formName: 'frm_salesPolo',

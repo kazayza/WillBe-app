@@ -28,6 +28,7 @@ class _ChildFinanceScreenState extends State<ChildFinanceScreen>
   final _discountController = TextEditingController(text: '0');
   final _amountSubController = TextEditingController();
   final _dateController = TextEditingController();
+  final _withdrawAmountController = TextEditingController();
 
   List<dynamic> _sessions = [];
   List<dynamic> _busLines = [];
@@ -37,6 +38,7 @@ class _ChildFinanceScreenState extends State<ChildFinanceScreen>
   int? _selectedBusLine;
   String? _selectedKind;
   int? _editingId; // 👈 لتتبع التعديل
+  bool _isWithdrawn = false; // 🆕 حالة السحب
 
   bool _isLoading = true;
   bool _isSaving = false;
@@ -143,6 +145,8 @@ class _ChildFinanceScreenState extends State<ChildFinanceScreen>
       _discountController.text = '0';
       _amountSubController.clear();
       _dateController.text = DateTime.now().toString().split(' ')[0];
+      _isWithdrawn = false;
+      _withdrawAmountController.clear();
     });
   }
 
@@ -164,6 +168,8 @@ class _ChildFinanceScreenState extends State<ChildFinanceScreen>
       'discount': double.parse(_discountController.text),
       'busLineId': _selectedBusLine,
       'user': user,
+      'withdraw': _isWithdrawn,
+      'withdrawAmount': double.tryParse(_withdrawAmountController.text) ?? 0,
     };
 
     try {
@@ -222,6 +228,7 @@ class _ChildFinanceScreenState extends State<ChildFinanceScreen>
     _discountController.dispose();
     _amountSubController.dispose();
     _dateController.dispose();
+    _withdrawAmountController.dispose();
     super.dispose();
   }
    
@@ -876,6 +883,74 @@ void _openViewInstallments(Map<String, dynamic> item) {
 
                 const SizedBox(height: 20),
 
+                // 🆕 سحب الاشتراك (يظهر فقط عند التعديل)
+                if (_editingId != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: (_isWithdrawn
+                              ? const Color(0xFFEF4444)
+                              : const Color(0xFFF59E0B))
+                          .withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: (_isWithdrawn
+                                ? const Color(0xFFEF4444)
+                                : const Color(0xFFF59E0B))
+                            .withOpacity(0.3),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // مفتاح السحب
+                        Row(
+                          children: [
+                            Icon(
+                              _isWithdrawn
+                                  ? Icons.logout_rounded
+                                  : Icons.check_circle_rounded,
+                              color: _isWithdrawn
+                                  ? const Color(0xFFEF4444)
+                                  : const Color(0xFFF59E0B),
+                              size: 22,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'سحب الاشتراك (انسحاب الطفل)',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                            ),
+                            Switch(
+                              value: _isWithdrawn,
+                              activeColor: const Color(0xFFEF4444),
+                              onChanged: (v) => setState(() => _isWithdrawn = v),
+                            ),
+                          ],
+                        ),
+                        // مبلغ السحب (يظهر لو المفتاح شغال)
+                        if (_isWithdrawn) ...[
+                          const SizedBox(height: 12),
+                          _buildModernTextField(
+                            controller: _withdrawAmountController,
+                            label: "مبلغ السحب",
+                            icon: Icons.payments_rounded,
+                            isDark: isDark,
+                            keyboardType: TextInputType.number,
+                            color: const Color(0xFFEF4444),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+
                 // Action Buttons
                 Row(
                   children: [
@@ -1081,13 +1156,37 @@ void _openViewInstallments(Map<String, dynamic> item) {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              item['Kind_subscrip'] ?? "اشتراك",
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : Colors.black87,
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    item['Kind_subscrip'] ?? "اشتراك",
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark ? Colors.white : Colors.black87,
+                                    ),
+                                  ),
+                                ),
+                                // 🆕 شارة "منسحب"
+                                if (item['withdraw'] == true || item['withdraw'] == 1)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444).withOpacity(0.12),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: const Text(
+                                      'منسحب',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFFEF4444),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                             const SizedBox(height: 4),
                             Row(
@@ -1105,6 +1204,18 @@ void _openViewInstallments(Map<String, dynamic> item) {
                                     color: Colors.grey[500],
                                   ),
                                 ),
+                                // 🆕 عرض مبلغ السحب
+                                if (item['withdraw'] == true || item['withdraw'] == 1)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Text(
+                                      '• سحب: ${item['withdrawamount'] ?? 0} ج.م',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey[500],
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ],
@@ -1160,6 +1271,10 @@ Row(
           _amountBaseController.text = item['amountBase'].toString();
           _discountController.text = item['discount'].toString();
           _amountSubController.text = item['amount_Sub'].toString();
+          // 🆕 تحميل حالة السحب
+          _isWithdrawn = item['withdraw'] == true || item['withdraw'] == 1;
+          _withdrawAmountController.text =
+              _isWithdrawn ? (item['withdrawamount']?.toString() ?? '') : '';
           _isFormExpanded = true;
         });
       },

@@ -1,8 +1,10 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
+import '../providers/auth_provider.dart';
 import 'add_task_screen.dart';
 import 'customer_interactions_screen.dart';
 import 'edit_lead_screen.dart';
@@ -37,6 +39,8 @@ class _LeadDetailsScreenState extends State<LeadDetailsScreen>
     _loadInteractions();
     _loadStatuses();
     _loadTasksCount();
+    // 🆕 جلب البيانات الكاملة (اسم العميل المحوّل + كل التفاصيل)
+    _refreshLeadData();
   }
   
   void _setupAnimations() {
@@ -127,6 +131,80 @@ Future<void> _loadTasksCount() async {
   // ============================================
 // ✅ Next Follow Up Card
 // ============================================
+
+// 🆕 شريط التحويل — يعرض متى تحول ولأي عميل
+Widget _buildConversionBanner(bool isDark) {
+  final conversionDateStr = _currentLead['ConversionDate']?.toString();
+  final customerName = _currentLead['ConvertedCustomerName']?.toString();
+  final customerId = _currentLead['ConvertedCustomerID'] ?? _currentLead['ConvertedCustomerId'];
+
+  DateTime? conversionDate;
+  if (conversionDateStr != null && conversionDateStr.isNotEmpty) {
+    try {
+      conversionDate = DateTime.parse(conversionDateStr);
+    } catch (_) {}
+  }
+
+  return Container(
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF10B981), Color(0xFF059669)],
+      ),
+      borderRadius: BorderRadius.circular(20),
+      boxShadow: [
+        BoxShadow(
+          color: const Color(0xFF10B981).withOpacity(0.35),
+          blurRadius: 15,
+          offset: const Offset(0, 6),
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.2),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 26),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                "تم التحويل لعميل فعلي",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (customerName != null && customerName.isNotEmpty) customerName,
+                  if (customerId != null) 'رقم $customerId',
+                  if (conversionDate != null)
+                    DateFormat('d MMMM yyyy', 'ar').format(conversionDate),
+                ].join(' • '),
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.9),
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
 
 Widget _buildNextFollowUpCard(bool isDark) {
   final nextFollowUpStr = _currentLead['NextFollowUp']?.toString();
@@ -473,85 +551,28 @@ Future<void> _convertToCustomer() async {
     return;
   }
 
-  // تأكيد التحويل
-  final confirm = await showDialog<bool>(
+  // 📅 Dialog التحويل مع اختيار المتابعة
+  final result = await showDialog<Map<String, dynamic>>(
     context: context,
-    builder: (ctx) {
-      final isDark = Theme.of(ctx).brightness == Brightness.dark;
-      return AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF252836) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.swap_horiz_rounded, color: Color(0xFF10B981), size: 24),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              'تأكيد التحويل',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'هل أنت متأكد من تحويل "${_currentLead['FullName']}" إلى عميل فعلي؟',
-          style: TextStyle(
-            fontSize: 14,
-            color: isDark ? Colors.grey[300] : Colors.grey[700],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(
-              'إلغاء',
-              style: TextStyle(color: Colors.grey[500]),
-            ),
-          ),
-          Container(
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF10B981), Color(0xFF059669)],
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-              ),
-              child: const Text(
-                'تأكيد التحويل',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
+    builder: (ctx) => _ConvertToCustomerDialog(
+      leadName: _currentLead['FullName']?.toString() ?? '',
+    ),
   );
 
-  if (confirm != true) return;
+  if (result == null) return; // المستخدم لغى
 
   // بدء التحويل
   setState(() => _isConverting = true);
 
   try {
     // استدعاء API التحويل
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final userName = authProvider.user?.fullName ?? 'System';
     final response = await ApiService.post('leads/$leadId/convert', {
-      'userAdd': 'User', // ✅ ممكن تجيبه من AuthProvider
+      'userAdd': userName,
       'clientTime': DateTime.now().toIso8601String(),
+      if (result['followUpDate'] != null)
+        'nextFollowUpDate': (result['followUpDate'] as DateTime).toIso8601String(),
     });
 
     if (mounted) {
@@ -563,6 +584,7 @@ Future<void> _convertToCustomer() async {
       // عرض رسالة النجاح
       _showSuccessDialog(
         customerId: response['newCustomerId'],
+        hasFollowUp: result['followUpDate'] != null,
       );
     }
   } catch (e) {
@@ -577,7 +599,7 @@ Future<void> _convertToCustomer() async {
 // ✅ Success Dialog - معدّل
 // ============================================
 
-void _showSuccessDialog({int? customerId}) {
+void _showSuccessDialog({int? customerId, bool hasFollowUp = false}) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
 
   showDialog(
@@ -638,7 +660,9 @@ void _showSuccessDialog({int? customerId}) {
             ),
             const SizedBox(height: 10),
             Text(
-              'تم تحويل العميل المحتمل إلى عميل فعلي',
+              hasFollowUp
+                  ? 'تم تحويل العميل المحتمل إلى عميل فعلي مع جدولة متابعة'
+                  : 'تم تحويل العميل المحتمل إلى عميل فعلي',
               style: TextStyle(fontSize: 14, color: Colors.grey[500]),
               textAlign: TextAlign.center,
             ),
@@ -962,9 +986,11 @@ Future<void> _updateLeadStatus(String newStatus, BuildContext sheetContext) asyn
   Navigator.pop(sheetContext); // إغلاق الـ Bottom Sheet
 
   try {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final userName = authProvider.user?.fullName ?? 'System';
     await ApiService.patch('lead-statuses/leads/$leadId', {
       'status': newStatus,
-      'useredit': 'User', // ✅ ممكن تجيبه من AuthProvider
+      'useredit': userName,
       'clientTime': DateTime.now().toIso8601String(),
     });
 
@@ -1001,6 +1027,11 @@ Future<void> _updateLeadStatus(String newStatus, BuildContext sheetContext) asyn
                   child: Column(
                     children: [
                       _buildQuickStats(isDark),
+                      // 🆕 شريط التحويل (يظهر لو العميل محوّل)
+                      if (status == 'Converted') ...[
+                        const SizedBox(height: 16),
+                        _buildConversionBanner(isDark),
+                      ],
                       const SizedBox(height: 16),
                       _buildNextFollowUpCard(isDark),
                       const SizedBox(height: 16),
@@ -1722,6 +1753,53 @@ Widget _buildInteractionsTimelineCard(bool isDark) {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              // 🆕 زر إضافة تواصل مباشر
+              GestureDetector(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => CustomerInteractionsScreen(
+                        customerId: 0,
+                        leadId: _currentLead['LeadID'],
+                        customerName: _currentLead['FullName'] ?? '',
+                        autoOpenAdd: true,
+                      ),
+                    ),
+                  ).then((_) => _loadInteractions());
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF6366F1).withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.add_comment_rounded, size: 14, color: Colors.white),
+                      SizedBox(width: 4),
+                      Text(
+                        "تواصل",
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -2190,6 +2268,215 @@ _buildSpeedDialItem(
                 ],
               ),
       ),
+    );
+  }
+}
+// ═══════════════════════════════════════════════════════════════
+// 📅 Dialog تحويل العميل المحتمل — مع اختيار المتابعة
+// ═══════════════════════════════════════════════════════════════
+class _ConvertToCustomerDialog extends StatefulWidget {
+  final String leadName;
+  const _ConvertToCustomerDialog({required this.leadName});
+
+  @override
+  State<_ConvertToCustomerDialog> createState() => _ConvertToCustomerDialogState();
+}
+
+class _ConvertToCustomerDialogState extends State<_ConvertToCustomerDialog> {
+  bool _needsFollowUp = false;
+  DateTime? _followUpDate;
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _followUpDate ?? now.add(const Duration(days: 1)),
+      firstDate: now,
+      lastDate: DateTime(now.year + 2),
+    );
+    if (picked != null) {
+      setState(() {
+        _followUpDate = DateTime(picked.year, picked.month, picked.day, 10);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return AlertDialog(
+      backgroundColor: isDark ? const Color(0xFF252836) : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981).withOpacity(0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.swap_horiz_rounded, color: Color(0xFF10B981), size: 24),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'تحويل لعميل فعلي',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'سيتم تحويل "${widget.leadName}" إلى عميل فعلي.',
+            style: TextStyle(
+              fontSize: 14,
+              color: isDark ? Colors.grey[300] : Colors.grey[700],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            'هل يحتاج العميل الجديد متابعة؟',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: isDark ? Colors.white : Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 12),
+          // اختيار: لا متابعة
+          RadioListTile<bool>(
+            value: false,
+            groupValue: _needsFollowUp,
+            onChanged: (v) => setState(() {
+              _needsFollowUp = v!;
+              _followUpDate = null;
+            }),
+            title: Text(
+              'لا، مفيش متابعة لازمة',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+            activeColor: const Color(0xFF10B981),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+          // اختيار: نعم متابعة
+          RadioListTile<bool>(
+            value: true,
+            groupValue: _needsFollowUp,
+            onChanged: (v) => setState(() => _needsFollowUp = v!),
+            title: Text(
+              'نعم — حدد ميعاد المتابعة',
+              style: TextStyle(
+                fontSize: 13,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+            activeColor: const Color(0xFF10B981),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+          // حقل التاريخ (يظهر لو اختار نعم)
+          if (_needsFollowUp) ...[
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: _pickDate,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF1E1E2E) : Colors.grey[50],
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _followUpDate != null
+                        ? const Color(0xFF10B981)
+                        : Colors.grey[400]!,
+                    width: 1.5,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.event_rounded,
+                      size: 20,
+                      color: _followUpDate != null
+                          ? const Color(0xFF10B981)
+                          : Colors.grey,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _followUpDate != null
+                            ? DateFormat('EEEE، d MMMM yyyy', 'ar').format(_followUpDate!)
+                            : 'اضغط لاختيار التاريخ',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: _followUpDate != null ? FontWeight.bold : FontWeight.w500,
+                          color: _followUpDate != null
+                              ? (isDark ? Colors.white : Colors.black87)
+                              : Colors.grey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('إلغاء', style: TextStyle(color: Colors.grey[500])),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF10B981), Color(0xFF059669)],
+            ),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: ElevatedButton(
+            onPressed: () {
+              // لو اختار نعم بس محدّدش تاريخ → ننبه
+              if (_needsFollowUp && _followUpDate == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: const Text('يرجى اختيار ميعاد المتابعة'),
+                    backgroundColor: const Color(0xFFF59E0B),
+                    behavior: SnackBarBehavior.floating,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    margin: const EdgeInsets.all(16),
+                  ),
+                );
+                return;
+              }
+              Navigator.pop(context, {
+                'followUpDate': _needsFollowUp ? _followUpDate : null,
+              });
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.transparent,
+              shadowColor: Colors.transparent,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text(
+              'تأكيد التحويل',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

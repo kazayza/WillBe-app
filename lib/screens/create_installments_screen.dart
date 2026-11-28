@@ -1232,132 +1232,155 @@ class _CreateInstallmentsScreenState extends State<CreateInstallmentsScreen>
             ),
           ],
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                ),
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: _primaryColor.withOpacity(0.3),
-                    blurRadius: 8,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Center(
-                child: Text(
-                  '${index + 1}',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              flex: 2,
-              child: TextFormField(
-                controller: inst.amountController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: _isDark ? Colors.white : Colors.black87,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'المبلغ',
-                  labelStyle: TextStyle(
-                    color: _isDark ? Colors.grey[500] : Colors.grey[600],
-                  ),
-                  suffixText: 'ج.م',
-                  suffixStyle: TextStyle(
-                    color: _isDark ? Colors.grey[500] : Colors.grey[600],
-                  ),
-                  filled: true,
-                  fillColor: _isDark ? Colors.grey[800] : Colors.grey[50],
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: _primaryColor, width: 2),
-                  ),
-                  errorBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: _errorColor, width: 1),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                ),
-                validator: (value) {
-                  if (value == null || value.isEmpty) return 'مطلوب';
-                  final amount = double.tryParse(value);
-                  if (amount == null) return 'رقم غير صحيح';
-                  if (amount <= 0) return 'يجب أن يكون أكبر من صفر';
-                  return null;
-                },
-                onChanged: (_) => setState(() {}),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 2,
-              child: InkWell(
-                onTap: () => _selectInstallmentDate(index),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+            // ═══════════ السطر الأول: رقم القسط + التاريخ + حذف ═══════════
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
-                    color: _isDark ? Colors.grey[800] : Colors.grey[50],
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.calendar_today_rounded,
-                        size: 16,
-                        color: _isDark
-                            ? const Color(0xFF818CF8)
-                            : _primaryColor,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _dateFormat.format(inst.date),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: _isDark ? Colors.white : Colors.black87,
-                        ),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _primaryColor.withOpacity(0.3),
+                        blurRadius: 8,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),
+                  child: Center(
+                    child: Text(
+                      '${index + 1}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // التاريخ بعرض كامل
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _selectInstallmentDate(index),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _isDark ? Colors.grey[800] : Colors.grey[50],
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _primaryColor.withOpacity(0.2),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today_rounded,
+                            size: 18,
+                            color: _isDark
+                                ? const Color(0xFF818CF8)
+                                : _primaryColor,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'التاريخ: ${_dateFormat.format(inst.date)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: _isDark ? Colors.white : Colors.black87,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // زر الحذف
+                Container(
+                  decoration: BoxDecoration(
+                    color: _errorColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: IconButton(
+                    onPressed: () => _removeInstallment(index),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    color: _errorColor,
+                    iconSize: 22,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // ═══════════ السطر الثاني: المبلغ بعرض كامل وأكبر ═══════════
+            TextFormField(
+              controller: inst.amountController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 20,
+                color: _isDark ? Colors.white : Colors.black87,
+              ),
+              decoration: InputDecoration(
+                labelText: 'مبلغ القسط',
+                labelStyle: TextStyle(
+                  fontSize: 14,
+                  color: _isDark ? Colors.grey[500] : Colors.grey[600],
+                ),
+                prefixIcon: Icon(
+                  Icons.payments_rounded,
+                  color: _isDark ? const Color(0xFF818CF8) : _primaryColor,
+                  size: 22,
+                ),
+                suffixText: 'ج.م',
+                suffixStyle: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: _isDark ? Colors.grey[500] : Colors.grey[600],
+                ),
+                filled: true,
+                fillColor: _isDark ? Colors.grey[800] : Colors.grey[50],
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: _primaryColor, width: 2),
+                ),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: _errorColor, width: 1),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 18,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: _errorColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: IconButton(
-                onPressed: () => _removeInstallment(index),
-                icon: const Icon(Icons.delete_outline_rounded),
-                color: _errorColor,
-                iconSize: 22,
-              ),
+              validator: (value) {
+                if (value == null || value.isEmpty) return 'مطلوب';
+                final amount = double.tryParse(value);
+                if (amount == null) return 'رقم غير صحيح';
+                if (amount <= 0) return 'يجب أن يكون أكبر من صفر';
+                return null;
+              },
+              onChanged: (_) => setState(() {}),
             ),
           ],
         ),

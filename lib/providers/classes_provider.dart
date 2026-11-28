@@ -166,6 +166,7 @@ class ClassesProvider with ChangeNotifier {
     required int classId,
     required int branchId,
     String? notes,
+    String? activityKind,
     required String userAdd,
   }) async {
     try {
@@ -175,6 +176,7 @@ class ClassesProvider with ChangeNotifier {
         childId: childId,
         classId: classId,
         notes: notes,
+        activityKind: activityKind,
         userAdd: userAdd,
       );
 

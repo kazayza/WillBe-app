@@ -562,7 +562,7 @@ _buildInfoCard(
           ),
           _buildQuickActionDivider(isDark),
           _buildQuickAction(
-  icon: FontAwesomeIcons.whatsapp,
+  icon: FontAwesomeIcons.whatsapp.data,
   label: "واتساب",
   color: const Color(0xFF25D366),
   onTap: () {
@@ -571,7 +571,7 @@ _buildInfoCard(
     _showPhoneChooser(
       isDark: isDark,
       title: "واتساب مع",
-      icon: FontAwesomeIcons.whatsapp,
+      icon: FontAwesomeIcons.whatsapp.data,
       color: const Color(0xFF25D366),
       onSelect: (phone) => _openWhatsApp(phone),
     );
