@@ -6,6 +6,7 @@ import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import 'package:printing/printing.dart';
 import '../services/class_pdf_report_service.dart';
+import '../services/api_service.dart';
 import 'child_form_screen.dart';
 
 class ClassDetailsScreen extends StatefulWidget {
