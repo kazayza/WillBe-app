@@ -1,0 +1,113 @@
+diff --git a/lib/screens/payroll_screen.dart b/lib/screens/payroll_screen.dart
+index b6db425..80d2b3e 100644
+--- a/lib/screens/payroll_screen.dart
++++ b/lib/screens/payroll_screen.dart
+@@ -229,6 +229,75 @@ final response = await _apiService.fetchPayroll(
+     }
+   }
+ 
++  // ==============================================================
++  // 🗑️ حذف موظف من مسودة هذا الشهر فقط (يُعتمد بزر حفظ)
++  // ==============================================================
++  Future<void> _removeEmployee(PayrollModel emp) async {
++    if (_isApproved) return;
++    if (_employees.length <= 1) {
++      _showSnackBar('⚠️ لا يمكن حذف آخر موظف في المسودة', AppColors.warning);
++      return;
++    }
++    final confirm = await showDialog<bool>(
++      context: context,
++      builder: (ctx) => AlertDialog(
++        backgroundColor: AppColors.getCard(context),
++        title: Row(
++          children: [
++            const Icon(Icons.person_remove_outlined, color: AppColors.error),
++            const SizedBox(width: 8),
++            Text('حذف من مرتب هذا الشهر',
++                style: TextStyle(color: AppColors.getText(context))),
++          ],
++        ),
++        content: Text(
++          'سيُحذف ${emp.empName} من مسودة هذا الشهر فقط، ولن يتأثر ملف الموظف ولا الشهور الأخرى. ويلزم الضغط على «حفظ» لاعتماد الحذف نهائيًا.',
++          style: TextStyle(color: AppColors.getText(context)),
++        ),
++        actions: [
++          TextButton(
++            onPressed: () => Navigator.pop(ctx, false),
++            child: const Text('إلغاء'),
++          ),
++          ElevatedButton(
++            style: ElevatedButton.styleFrom(
++              backgroundColor: AppColors.error,
++              foregroundColor: Colors.white,
++            ),
++            onPressed: () => Navigator.pop(ctx, true),
++            child: const Text('حذف'),
++          ),
++        ],
++      ),
++    );
++    if (confirm != true || !mounted) return;
++
++    final index = _employees.indexOf(emp);
++    setState(() {
++      _employees.remove(emp);
++      if (_expandedEmpId == emp.empId) _expandedEmpId = null;
++      _hasUnsavedChanges = true;
++    });
++
++    ScaffoldMessenger.of(context).showSnackBar(
++      SnackBar(
++        content: Text('تم حذف ${emp.empName} من مسودة هذا الشهر — اضغط حفظ للاعتماد'),
++        backgroundColor: AppColors.error,
++        duration: const Duration(seconds: 5),
++        action: SnackBarAction(
++          label: 'تراجع',
++          textColor: Colors.white,
++          onPressed: () {
++            setState(() {
++              final at = (index < 0 || index > _employees.length) ? _employees.length : index;
++              _employees.insert(at, emp);
++            });
++          },
++        ),
++      ),
++    );
++  }
++
+   // ==============================================================
+   // 🔄 إعادة الحساب الصريحة من الإشراف (تمحو التعديلات اليدوية)
+   // ==============================================================
+@@ -363,11 +432,13 @@ final response = await _apiService.fetchPayroll(
+   // ==============================================================
+   Future<void> _saveDraft() async {
+     if (_isSaving || _expenseId == null) return;
+-    final selectedEmployees = _employees.where((e) => e.isSelected).toList();
+-    if (selectedEmployees.isEmpty) {
+-      _showSnackBar('⚠️ حدد موظف واحد على الأقل', AppColors.warning);
++    // الحفظ يرسل قائمة المسودة الحالية كاملة: التحديد للواتساب فقط،
++    // وحذف موظف من الشهر يتم بزر الحذف الصريح لا بإلغاء تحديده
++    if (_employees.isEmpty) {
++      _showSnackBar('⚠️ لا يوجد موظفون في المسودة', AppColors.warning);
+       return;
+     }
++    final selectedEmployees = List<PayrollModel>.from(_employees);
+     setState(() => _isSaving = true);
+     try {
+       final auth = Provider.of<AuthProvider>(context, listen: false);
+@@ -2254,6 +2325,15 @@ await _apiService.updateDraft(
+                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                         ),
+                       ),
++                      if (!_isApproved) ...[
++                        const SizedBox(height: 4),
++                        TextButton.icon(
++                          onPressed: () => _removeEmployee(emp),
++                          icon: const Icon(Icons.person_remove_outlined, size: 18, color: AppColors.error),
++                          label: const Text('حذف من مرتب هذا الشهر',
++                              style: TextStyle(color: AppColors.error, fontSize: 13.5)),
++                        ),
++                      ],
+                     ],
+                   ),
+                 ),

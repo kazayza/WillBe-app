@@ -48,6 +48,46 @@ class PayrollApiService {
 }
 
   // ==============================================================
+  // 1-ب. إعادة الحساب الصريحة (تعيد بناء المسودة من الإشراف
+  // وتمحو التعديلات اليدوية — لا تُستدعى إلا بعد تأكيد المستخدم)
+  // ==============================================================
+  Future<PayrollResponse> recalculatePayroll({
+    required int month,
+    required int year,
+    int? branchId,
+    int? workerTypeId,
+    int? empId,
+    String? user,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/recalculate'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: json.encode({
+          'month': month,
+          'year': year,
+          'branchId': branchId,
+          'workerTypeId': workerTypeId,
+          'empId': empId,
+          'user': user ?? 'System',
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        Map<String, dynamic> jsonData = json.decode(response.body);
+        return PayrollResponse.fromJson(jsonData);
+      } else {
+        throw Exception('فشل إعادة الحساب. كود الخطأ: ${response.statusCode}');
+      }
+    } catch (e) {
+      throw Exception('تعذر الاتصال بالخادم: $e');
+    }
+  }
+
+  // ==============================================================
   // 2. حفظ التعديلات اليدوية (مسودة)
   // ==============================================================
   Future<bool> updateDraft({

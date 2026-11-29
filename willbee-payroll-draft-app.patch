@@ -1,0 +1,141 @@
+diff --git a/lib/screens/payroll_screen.dart b/lib/screens/payroll_screen.dart
+index bd529c0..c907466 100644
+--- a/lib/screens/payroll_screen.dart
++++ b/lib/screens/payroll_screen.dart
+@@ -225,6 +225,71 @@ final response = await _apiService.fetchPayroll(
+     }
+   }
+ 
++  // ==============================================================
++  // 🔄 إعادة الحساب الصريحة من الإشراف (تمحو التعديلات اليدوية)
++  // ==============================================================
++  Future<void> _recalculatePayroll() async {
++    final confirm = await showDialog<bool>(
++      context: context,
++      builder: (ctx) => AlertDialog(
++        backgroundColor: AppColors.getCard(context),
++        title: Row(
++          children: [
++            const Icon(Icons.calculate_rounded, color: AppColors.warning),
++            const SizedBox(width: 8),
++            Text('إعادة حساب المرتبات',
++                style: TextStyle(color: AppColors.getText(context))),
++          ],
++        ),
++        content: Text(
++          'سيعاد بناء مسودة هذا الشهر من سجلات الإشراف الحالية، وستُمحى أي تعديلات يدوية أجريتها على المسودة. هل أنت متأكد؟',
++          style: TextStyle(color: AppColors.getText(context)),
++        ),
++        actions: [
++          TextButton(
++            onPressed: () => Navigator.pop(ctx, false),
++            child: const Text('إلغاء'),
++          ),
++          ElevatedButton(
++            style: ElevatedButton.styleFrom(
++              backgroundColor: AppColors.warning,
++              foregroundColor: Colors.white,
++            ),
++            onPressed: () => Navigator.pop(ctx, true),
++            child: const Text('إعادة الحساب'),
++          ),
++        ],
++      ),
++    );
++    if (confirm != true || !mounted) return;
++
++    setState(() => _isLoading = true);
++    try {
++      final auth = Provider.of<AuthProvider>(context, listen: false);
++      final userName = auth.user?.fullName ?? 'System';
++      final response = await _apiService.recalculatePayroll(
++        month: _selectedMonth,
++        year: _selectedYear,
++        branchId: _selectedBranchId,
++        workerTypeId: _selectedWorkerTypeId,
++        user: userName,
++      );
++      setState(() {
++        _employees = response.data;
++        _status = response.status;
++        _expenseId = response.expenseId;
++        _hasUnsavedChanges = false;
++      });
++      if (mounted) {
++        _showSnackBar('🔄 تمت إعادة الحساب من الإشراف', AppColors.primary);
++      }
++    } catch (e) {
++      if (mounted) _showSnackBar('❌ خطأ: $e', AppColors.error);
++    } finally {
++      if (mounted) setState(() => _isLoading = false);
++    }
++  }
++
+   // ==============================================================
+   // 🔔 تنبيه الصافي السالب
+   // ==============================================================
+@@ -1387,6 +1452,13 @@ await _apiService.updateDraft(
+           foregroundColor: Colors.white,
+           actions: [
+             if (_employees.isNotEmpty) ...[
++              // زر إعادة الحساب الصريحة (للمسودة فقط)
++              if (!_isApproved)
++                IconButton(
++                  icon: const Icon(Icons.calculate_rounded, color: Colors.white),
++                  tooltip: 'إعادة الحساب من الإشراف',
++                  onPressed: _isLoading ? null : _recalculatePayroll,
++                ),
+               // زر المقارنة
+               IconButton(
+                 icon: Icon(_showComparison ? Icons.compare_arrows : Icons.compare,
+diff --git a/lib/services/payroll_api_service.dart b/lib/services/payroll_api_service.dart
+index 7f4b0c4..688b490 100644
+--- a/lib/services/payroll_api_service.dart
++++ b/lib/services/payroll_api_service.dart
+@@ -47,6 +47,46 @@ class PayrollApiService {
+   }
+ }
+ 
++  // ==============================================================
++  // 1-ب. إعادة الحساب الصريحة (تعيد بناء المسودة من الإشراف
++  // وتمحو التعديلات اليدوية — لا تُستدعى إلا بعد تأكيد المستخدم)
++  // ==============================================================
++  Future<PayrollResponse> recalculatePayroll({
++    required int month,
++    required int year,
++    int? branchId,
++    int? workerTypeId,
++    int? empId,
++    String? user,
++  }) async {
++    try {
++      final response = await http.post(
++        Uri.parse('$baseUrl/recalculate'),
++        headers: {
++          'Content-Type': 'application/json',
++          'Accept': 'application/json',
++        },
++        body: json.encode({
++          'month': month,
++          'year': year,
++          'branchId': branchId,
++          'workerTypeId': workerTypeId,
++          'empId': empId,
++          'user': user ?? 'System',
++        }),
++      );
++
++      if (response.statusCode == 200) {
++        Map<String, dynamic> jsonData = json.decode(response.body);
++        return PayrollResponse.fromJson(jsonData);
++      } else {
++        throw Exception('فشل إعادة الحساب. كود الخطأ: ${response.statusCode}');
++      }
++    } catch (e) {
++      throw Exception('تعذر الاتصال بالخادم: $e');
++    }
++  }
++
+   // ==============================================================
+   // 2. حفظ التعديلات اليدوية (مسودة)
+   // ==============================================================

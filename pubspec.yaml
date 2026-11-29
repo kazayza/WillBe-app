@@ -1,7 +1,7 @@
 name: willbee_app
 description: "A new Flutter project for WillBee Nursery."
 publish_to: 'none'
-version: 1.0.9+10
+version: 1.0.10+11
 #version: 1.0.5+6
 
 environment:

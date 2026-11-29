@@ -8,6 +8,7 @@ import '../providers/children_provider.dart';
 import '../services/api_service.dart';
 import 'class_details_screen.dart';
 import 'child_class_search_screen.dart';
+import 'class_insights_screen.dart';
 
 class ClassesDashboardScreen extends StatefulWidget {
   const ClassesDashboardScreen({super.key});
@@ -255,6 +256,31 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                   ).then((_) => _refresh()),
           tooltip: 'بحث عن طفل',
         ),
+        // لوحة مؤشرات الفصول والأنواع (للإدارة فقط)
+        if (Provider.of<AuthProvider>(context, listen: false).user?.isAdmin ?? false)
+          IconButton(
+            icon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.insights_rounded, color: Colors.white, size: 20),
+            ),
+            onPressed: _selectedBranchId == null
+                ? null
+                : () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ClassInsightsScreen(
+                          initialBranchId: _selectedBranchId!,
+                          branches:
+                              Provider.of<ChildrenProvider>(context, listen: false).branches,
+                        ),
+                      ),
+                    ).then((_) => _refresh()),
+            tooltip: 'لوحة مؤشرات الفصول',
+          ),
         // 🆕 زر الفصول المحذوفة
         IconButton(
           icon: Container(
@@ -494,6 +520,16 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                             color: isFull ? Colors.red : Colors.grey[600],
                           ),
                         ),
+                        if (cls['LevelName'] != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            "النوع: ${cls['LevelName']}",
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1149,6 +1185,14 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
   final formKey = GlobalKey<FormState>();
   bool isSaving = false;
 
+  // 🆕 أنواع الفصول: تحميل القائمة قبل فتح الحوار وضبط النوع الحالي عند التعديل
+  List<dynamic> levelsList = await ApiService.getClassLevels();
+  int? selectedLevelId = isEdit ? classData['LevelID'] : null;
+  if (!levelsList.any((l) => l['LevelID'] == selectedLevelId)) {
+    selectedLevelId = null;
+  }
+  if (!mounted) return;
+
   showDialog(
     context: context,
     barrierDismissible: false,
@@ -1212,6 +1256,68 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                   },
                 ),
                 const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int?>(
+                        value: selectedLevelId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: "نوع الفصل (اختياري)",
+                          prefixIcon: const Icon(Icons.layers_outlined),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                            value: null,
+                            child: Text("بدون نوع"),
+                          ),
+                          ...levelsList.map((l) => DropdownMenuItem<int?>(
+                                value: l['LevelID'] as int?,
+                                child: Text(
+                                  l['LevelName']?.toString() ?? '',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              )),
+                        ],
+                        onChanged: (v) => setState(() => selectedLevelId = v),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: "إضافة نوع جديد",
+                      icon: const Icon(Icons.add_circle_outline, color: Color(0xFF6366F1)),
+                      onPressed: () async {
+                        final added = await showDialog<Map<String, dynamic>>(
+                          context: context,
+                          builder: (_) => const _AddLevelDialog(),
+                        );
+                        if (added == null) return;
+                        try {
+                          final user = authProvider.user?.fullName ?? "System";
+                          final res = await ApiService.addClassLevel(
+                            levelName: added['name'] as String,
+                            sortOrder: added['sortOrder'] as int?,
+                            userAdd: user,
+                          );
+                          if (res['success'] == true) {
+                            final fresh = await ApiService.getClassLevels();
+                            setState(() {
+                              levelsList = fresh;
+                              selectedLevelId = res['data']?['LevelID'] as int?;
+                            });
+                            _showSnackBar("تمت إضافة النوع بنجاح ✅");
+                          } else {
+                            _showSnackBar(res['message']?.toString() ?? "فشلت إضافة النوع", isError: true);
+                          }
+                        } catch (e) {
+                          _showSnackBar(e.toString().replaceAll('Exception: ', ''), isError: true);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
                 TextFormField(
                   controller: notesController,
                   maxLines: 2,
@@ -1255,6 +1361,7 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                     notes: notesController.text.trim(),
                     branchId: branchId,
                     userEdit: user,
+                    levelId: selectedLevelId,
                   );
                 } else {
                   await classesProvider.addClass(
@@ -1263,6 +1370,7 @@ class _ClassesDashboardScreenState extends State<ClassesDashboardScreen> {
                     notes: notesController.text.trim(),
                     branchId: branchId,
                     userAdd: user,
+                    levelId: selectedLevelId,
                   );
                 }
 
@@ -2604,6 +2712,101 @@ class _DeletedClassesDialogState extends State<_DeletedClassesDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('إغلاق'),
+        ),
+      ],
+    );
+  }
+}
+
+
+// ============================================================
+// حوار إضافة نوع فصل جديد
+// حوار مستقل يمتلك وحدات التحكم الخاصة به من الإنشاء حتى الإغلاق
+// ============================================================
+class _AddLevelDialog extends StatefulWidget {
+  const _AddLevelDialog();
+
+  @override
+  State<_AddLevelDialog> createState() => _AddLevelDialogState();
+}
+
+class _AddLevelDialogState extends State<_AddLevelDialog> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _orderController = TextEditingController();
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _orderController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Row(
+        children: [
+          Icon(Icons.layers_rounded, color: Color(0xFF6366F1)),
+          SizedBox(width: 10),
+          Text("إضافة نوع فصل"),
+        ],
+      ),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: "اسم النوع",
+                hintText: "مثال: Jouniors",
+                prefixIcon: const Icon(Icons.layers_outlined),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              validator: (v) =>
+                  v!.trim().isEmpty ? "اسم النوع مطلوب" : null,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _orderController,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: "رقم الترتيب (اختياري)",
+                hintText: "اتركه فارغًا ليأتي في نهاية القائمة",
+                prefixIcon: const Icon(Icons.sort_rounded),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                if (int.tryParse(v.trim()) == null) return "أدخل رقمًا صحيحًا";
+                return null;
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text("إلغاء"),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF6366F1),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: () {
+            if (!_formKey.currentState!.validate()) return;
+            Navigator.pop(context, {
+              'name': _nameController.text.trim(),
+              'sortOrder': int.tryParse(_orderController.text.trim()),
+            });
+          },
+          child: const Text("إضافة"),
         ),
       ],
     );

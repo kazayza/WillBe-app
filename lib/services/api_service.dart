@@ -934,6 +934,7 @@ static Future<Map<String, dynamic>> addClass({
   required int capacity,
   String? notes,
   required String userAdd,
+  int? levelId,
 }) async {
   try {
     // ✅ الـ Route اتغير من 'classes/add' إلى 'classes/'
@@ -943,6 +944,7 @@ static Future<Map<String, dynamic>> addClass({
       'capacity': capacity,
       'notes': notes,
       'userAdd': userAdd,
+      'levelId': levelId,
     });
     return {
       'success': response['success'] ?? true,
@@ -967,6 +969,44 @@ static Future<List<dynamic>> getClassActivities() async {
   } catch (e) {
     debugPrint('Error loading class activities: $e');
     return [];
+  }
+}
+
+/// جلب قائمة أنواع الفصول (المستويات) مرتبة
+static Future<List<dynamic>> getClassLevels() async {
+  try {
+    final response = await get('classes/levels');
+    if (response is Map && response['success'] == true) {
+      return response['data'] ?? [];
+    }
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading class levels: $e');
+    return [];
+  }
+}
+
+/// إضافة نوع فصل جديد (يديره المالك من التطبيق)
+static Future<Map<String, dynamic>> addClassLevel({
+  required String levelName,
+  int? sortOrder,
+  required String userAdd,
+}) async {
+  try {
+    final response = await post('classes/levels', {
+      'levelName': levelName,
+      'sortOrder': sortOrder,
+      'userAdd': userAdd,
+    });
+    return {
+      'success': response['success'] ?? false,
+      'message': response['message'] ?? '',
+      'data': response['data'],
+    };
+  } catch (e) {
+    debugPrint('Error adding class level: $e');
+    rethrow;
   }
 }
 
@@ -1105,6 +1145,7 @@ static Future<Map<String, dynamic>> updateClass({
   String? notes,
   bool? isActive,
   required String userEdit,
+  int? levelId,
 }) async {
   try {
     // ✅ الـ Route اتغير من 'classes/update/$classId' إلى 'classes/$classId'
@@ -1114,6 +1155,7 @@ static Future<Map<String, dynamic>> updateClass({
       'notes': notes,
       'isActive': isActive,
       'userEdit': userEdit,
+      'levelId': levelId,
     });
     return {
       'success': response['success'] ?? true,

@@ -104,16 +104,18 @@ class ClassesProvider with ChangeNotifier {
     required int capacity,
     String? notes,
     required String userAdd,
+    int? levelId,
   }) async {
     try {
       _setLoading(true);
-      
+
       final result = await ApiService.addClass(
         className: className,
         branchId: branchId,
         capacity: capacity,
         notes: notes,
         userAdd: userAdd,
+        levelId: levelId,
       );
 
       if (result['success'] == true) {
@@ -141,6 +143,7 @@ class ClassesProvider with ChangeNotifier {
     String? notes,
     bool? isActive,
     required String userEdit,
+    int? levelId,
   }) async {
     try {
       _setLoading(true);
@@ -152,6 +155,7 @@ class ClassesProvider with ChangeNotifier {
         notes: notes,
         isActive: isActive,
         userEdit: userEdit,
+        levelId: levelId,
       );
 
       if (result['success'] == true) {
