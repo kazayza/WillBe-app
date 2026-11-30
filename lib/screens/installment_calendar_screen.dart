@@ -15,6 +15,9 @@ class InstallmentCalendarScreen extends StatefulWidget {
 
 class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
   int? _selectedSessionId;
+  final TextEditingController _sheetSearchController =
+      TextEditingController();
+  final ValueNotifier<String> _sheetQueryNotifier = ValueNotifier('');
 
   static const _primary = Color(0xFF6366F1);
   static const _green = Color(0xFF10B981);
@@ -30,6 +33,13 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
   final _academicOrder = [9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8];
 
   @override
+  void dispose() {
+    _sheetSearchController.dispose();
+    _sheetQueryNotifier.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initData());
@@ -41,10 +51,7 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
     if (cp.branches.isEmpty) await cp.fetchBranches();
 
     if (cp.sessions.isNotEmpty) {
-      final current = cp.sessions.firstWhere(
-        (s) => s['IDSession'] == 4,
-        orElse: () => cp.sessions.first,
-      );
+      final current = _pickCurrentSession(cp.sessions);
       setState(() => _selectedSessionId = current['IDSession']);
       _loadCalendar();
     }
@@ -67,6 +74,90 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
     if (val >= 1000000) return '${(val / 1000000).toStringAsFixed(2)}M';
     if (val >= 1000) return '${(val / 1000).toStringAsFixed(1)}K';
     return val.toStringAsFixed(0);
+  }
+
+  // مبلغ كامل بلا اختصار (4350 تظهر 4,350) لقائمة تفاصيل الشهر
+  String _formatFull(dynamic amount) {
+    final val = _safe(amount);
+    final fixed =
+        val.toStringAsFixed(val == val.roundToDouble() ? 0 : 2);
+    final parts = fixed.split('.');
+    final digits = parts[0];
+    final buf = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) buf.write(',');
+      buf.write(digits[i]);
+    }
+    return parts.length > 1 ? '${buf.toString()}.${parts[1]}' : buf.toString();
+  }
+
+  // اختيار العام الدراسي الحالي من اسم العام نفسه: الاسم مكتوب بسنتين
+  // مثل «2027-2026»، والعام الدراسي يبدأ في سبتمبر، فيُختار العام الذي
+  // سنته الأصغر تساوي سنة بداية العام الحالي، وإلا أقرب عام سابق
+  Map<String, dynamic> _pickCurrentSession(List<dynamic> sessions) {
+    final now = DateTime.now();
+    final startYear = now.month >= 9 ? now.year : now.year - 1;
+    Map<String, dynamic>? bestPast;
+    int bestPastYear = -1;
+    for (final s in sessions) {
+      final years = RegExp(r'\d{4}')
+          .allMatches((s['Sessions'] ?? '').toString())
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      if (years.length < 2) continue;
+      final smaller = years.reduce((a, b) => a < b ? a : b);
+      if (smaller == startYear) return Map<String, dynamic>.from(s as Map);
+      if (smaller < startYear && smaller > bestPastYear) {
+        bestPastYear = smaller;
+        bestPast = Map<String, dynamic>.from(s as Map);
+      }
+    }
+    return bestPast ?? Map<String, dynamic>.from(sessions.first as Map);
+  }
+
+  // تطبيع عربي للبحث: تجاهل الهمزات والتشكيل والتاء المربوطة والألف المقصورة
+  String _normalizeArabic(String input) {
+    var s = input.toLowerCase();
+    s = s.replaceAll(RegExp(r'[\u064B-\u065F\u0670\u0640]'), '');
+    s = s.replaceAll(RegExp(r'[أإآٱ]'), 'ا');
+    s = s
+        .replaceAll('ؤ', 'و')
+        .replaceAll('ئ', 'ي')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي');
+    return s.trim();
+  }
+
+  String _digitsOnly(String input) {
+    const eastern = '٠١٢٣٤٥٦٧٨٩';
+    const easternExt = '۰۱۲۳۴۵۶۷۸۹';
+    var s = input;
+    for (var i = 0; i < 10; i++) {
+      s = s.replaceAll(eastern[i], '$i').replaceAll(easternExt[i], '$i');
+    }
+    return s.replaceAll(RegExp(r'[^0-9]'), '');
+  }
+
+  bool _sheetItemMatches(dynamic item, String query) {
+    final q = query.trim();
+    if (q.isEmpty) return true;
+    final name =
+        _normalizeArabic((item['FullNameArabic'] ?? '').toString());
+    if (name.contains(_normalizeArabic(q))) return true;
+    final qDigits = _digitsOnly(q);
+    if (qDigits.length >= 3) {
+      for (final key in [
+        'FatherMobile1',
+        'MotherMobile1',
+        'FatherMobile2',
+        'MotherMobile2'
+      ]) {
+        if (_digitsOnly((item[key] ?? '').toString()).contains(qDigits)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   String _formatDate(dynamic date) {
@@ -887,6 +978,8 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
   // ═══════════════════════════════════════════════════
   void _showMonthBottomSheet(int month, int year, String monthName) {
     if (_selectedSessionId == null) return;
+    _sheetSearchController.clear();
+    _sheetQueryNotifier.value = '';
 
     final dp = Provider.of<DebtProvider>(context, listen: false);
     dp.fetchMonthDetails(
@@ -971,6 +1064,48 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
                           ],
                         ),
                       ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                        child: ValueListenableBuilder<String>(
+                          valueListenable: _sheetQueryNotifier,
+                          builder: (context, query, _) {
+                            return TextField(
+                              controller: _sheetSearchController,
+                              style:
+                                  TextStyle(color: textColor, fontSize: 13),
+                              decoration: InputDecoration(
+                                hintText:
+                                    'بحث باسم الطفل أو رقم هاتف ولي الأمر...',
+                                hintStyle: TextStyle(
+                                    color: Colors.grey[500], fontSize: 12),
+                                prefixIcon: const Icon(Icons.search,
+                                    size: 20, color: _primary),
+                                suffixIcon: query.isNotEmpty
+                                    ? IconButton(
+                                        icon:
+                                            const Icon(Icons.clear, size: 18),
+                                        onPressed: () {
+                                          _sheetSearchController.clear();
+                                          _sheetQueryNotifier.value = '';
+                                        })
+                                    : null,
+                                isDense: true,
+                                filled: true,
+                                fillColor: isDark
+                                    ? const Color(0xFF334155)
+                                    : const Color(0xFFF1F5F9),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide.none),
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                              ),
+                              onChanged: (v) =>
+                                  _sheetQueryNotifier.value = v,
+                            );
+                          },
+                        ),
+                      ),
                       const Divider(height: 0),
                       Expanded(
                         child: dp.isMonthDetailsLoading
@@ -979,8 +1114,26 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
                                     color: _primary))
                             : dp.monthDetails.isEmpty
                                 ? _buildEmptyState()
-                                : _buildDetailsList(
-                                    dp, scrollController, isDark, textColor),
+                                : ValueListenableBuilder<String>(
+                                    valueListenable: _sheetQueryNotifier,
+                                    builder: (context, query, _) {
+                                      final allItems = dp.monthDetails;
+                                      final items = query.trim().isEmpty
+                                          ? allItems
+                                          : allItems
+                                              .where((it) =>
+                                                  _sheetItemMatches(it, query))
+                                              .toList();
+                                      return _buildDetailsList(
+                                          dp,
+                                          scrollController,
+                                          isDark,
+                                          textColor,
+                                          items,
+                                          allItems.length,
+                                          query);
+                                    },
+                                  ),
                       ),
                     ],
                   ),
@@ -1007,8 +1160,14 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
     );
   }
 
-  Widget _buildDetailsList(DebtProvider dp,
-      ScrollController scrollController, bool isDark, Color textColor) {
+  Widget _buildDetailsList(
+      DebtProvider dp,
+      ScrollController scrollController,
+      bool isDark,
+      Color textColor,
+      List<dynamic> items,
+      int totalCount,
+      String query) {
     return ListView(
       controller: scrollController,
       padding: const EdgeInsets.all(16),
@@ -1016,6 +1175,11 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
         if (dp.monthSummary != null)
           _buildSheetSummary(dp.monthSummary!, isDark, textColor),
         const SizedBox(height: 12),
+        if (query.trim().isNotEmpty) ...[
+          Text('عرض ${items.length} من $totalCount',
+              style: TextStyle(fontSize: 11, color: Colors.grey[500])),
+          const SizedBox(height: 8),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
           decoration: BoxDecoration(
@@ -1051,7 +1215,16 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
           ),
         ),
         const SizedBox(height: 6),
-        ...dp.monthDetails.map((item) => _buildDetailRow(item, isDark, textColor)),
+        if (items.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text('لا توجد نتائج مطابقة لبحثك',
+                  style: TextStyle(fontSize: 13, color: Colors.grey[500])),
+            ),
+          )
+        else
+          ...items.map((item) => _buildDetailRow(item, isDark, textColor)),
         const SizedBox(height: 20),
       ],
     );
@@ -1080,7 +1253,7 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
         children: [
           _buildSheetSummaryItem('👶', '$children', 'طفل', _blue),
           _buildSheetSummaryItem(
-              '💰', _formatCurrency(totalAmount), 'إجمالي', _orange),
+              '💰', _formatFull(totalAmount), 'إجمالي', _orange),
           _buildSheetSummaryItem('🔴', '$overdue', 'متأخر', _red),
           _buildSheetSummaryItem('🟡', '$pending', 'قادم', _orange),
         ],
@@ -1166,7 +1339,7 @@ class _InstallmentCalendarScreenState extends State<InstallmentCalendarScreen> {
                 flex: 2,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(_formatCurrency(amount),
+                  child: Text(_formatFull(amount),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           fontSize: 12,

@@ -700,7 +700,7 @@ static Future<Map<String, dynamic>> addGeneralIncome({
   required int childId,
   required int branchId,
   required int kindId,
-  required int sessionId,
+  int? sessionId,
   String? receiptNo,
   String? notes,
   required String userAdd,
@@ -731,6 +731,25 @@ static Future<Map<String, dynamic>> addGeneralIncome({
       'success': false,
       'message': 'فشل التحصيل: $e',
     };
+  }
+}
+
+/// فحص تكرار رقم الإيصال الورقي قبل التحصيل (تنبيه لا منع)
+static Future<Map<String, dynamic>> checkReceiptNumber(String receiptNo) async {
+  try {
+    final response = await get(
+        'incomes/receipt-check?receiptNo=${Uri.encodeQueryComponent(receiptNo)}');
+    if (response is Map) {
+      return {
+        'exists': response['exists'] == true,
+        'datePay': response['datePay'],
+        'childName': response['childName'],
+      };
+    }
+    return {'exists': false};
+  } catch (e) {
+    debugPrint('Error checking receipt: $e');
+    return {'exists': false};
   }
 }
 
@@ -772,6 +791,104 @@ static Future<List<dynamic>> filterIncomes({
   } catch (e) {
     debugPrint('Error filtering incomes: $e');
     return [];
+  }
+}
+
+/// تعديل إيراد (يعيده الخادم إلى قائمة المراجعة تلقائيًا)
+static Future<Map<String, dynamic>> updateIncome({
+  required int id,
+  required double amount,
+  required int childId,
+  required int branchId,
+  required int kindId,
+  int? sessionId,
+  String? receiptNo,
+  String? notes,
+  required DateTime payDate,
+  required String useredit,
+}) async {
+  try {
+    final response = await put('incomes/$id', {
+      'amount': amount,
+      'childId': childId,
+      'branchId': branchId,
+      'kindId': kindId,
+      'sessionId': sessionId,
+      'receiptNo': receiptNo,
+      'notes': notes,
+      'payDate': payDate.toIso8601String(),
+      'useredit': useredit,
+      'editTime': DateTime.now().toIso8601String(),
+    });
+    return {
+      'success': true,
+      'message': response['message'] ?? 'تم التعديل بنجاح',
+    };
+  } catch (e) {
+    debugPrint('Error updating income: $e');
+    return {
+      'success': false,
+      'message': 'فشل التعديل: $e',
+    };
+  }
+}
+
+/// إيرادات بانتظار المراجعة مع فلاتر البحث
+static Future<List<dynamic>> getPendingReviewIncomes({
+  String? childQuery,
+  String? receiptNo,
+  DateTime? fromDate,
+  DateTime? toDate,
+  int? branchId,
+  int? kindId,
+}) async {
+  String query = 'incomes/pending-review?';
+  if (childQuery != null && childQuery.isNotEmpty) {
+    query += 'q=${Uri.encodeQueryComponent(childQuery)}&';
+  }
+  if (receiptNo != null && receiptNo.isNotEmpty) {
+    query += 'receiptNo=${Uri.encodeQueryComponent(receiptNo)}&';
+  }
+  if (fromDate != null) query += 'fromDate=${fromDate.toIso8601String()}&';
+  if (toDate != null) query += 'toDate=${toDate.toIso8601String()}&';
+  if (branchId != null) query += 'branchId=$branchId&';
+  if (kindId != null) query += 'kindId=$kindId&';
+  try {
+    final response = await get(query);
+    if (response is List) return response;
+    return [];
+  } catch (e) {
+    debugPrint('Error loading pending incomes: $e');
+    return [];
+  }
+}
+
+/// اعتماد مراجعة إيراد (done=true) أو إعادته للانتظار (done=false)
+static Future<Map<String, dynamic>> reviewIncome(int id,
+    {bool done = true}) async {
+  try {
+    final response = await post('incomes/$id/review', {'done': done ? 1 : 0});
+    return {
+      'success': response['success'] == true,
+      'message': response['message'] ?? '',
+    };
+  } catch (e) {
+    debugPrint('Error reviewing income: $e');
+    return {'success': false, 'message': 'فشل المراجعة: $e'};
+  }
+}
+
+/// مراجعة جماعية
+static Future<Map<String, dynamic>> reviewIncomesBulk(List<int> ids) async {
+  try {
+    final response = await post('incomes/review-bulk', {'ids': ids});
+    return {
+      'success': response['success'] == true,
+      'message': response['message'] ?? '',
+    };
+  } catch (e) {
+    debugPrint('Error bulk reviewing: $e');
+    return {'success': false, 'message': 'فشل المراجعة الجماعية: $e'};
   }
 }
 

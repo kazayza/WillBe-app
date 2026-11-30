@@ -12,7 +12,8 @@ import '../services/payroll_excel_service.dart';
 import '../theme/app_colors.dart';
 import '../providers/auth_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:fl_chart/fl_chart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class PayrollScreen extends StatefulWidget {
   const PayrollScreen({Key? key}) : super(key: key);
@@ -43,9 +44,10 @@ class _PayrollScreenState extends State<PayrollScreen> {
   bool _showComparison = false;
   String _statusFilter = 'all'; // all | absence | loan | negative | attention
   int? _expandedEmpId;
+  Set<int> _sentIds = {};
 
   // ======== الترتيب ========
-  String _sortBy = 'name';
+  String _sortBy = 'code';
   bool _sortAscending = true;
 
   // ======== الفلاتر ========
@@ -79,7 +81,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
     if (_searchQuery.isNotEmpty) {
       list = list
           .where((emp) =>
-              emp.empName.toLowerCase().contains(_searchQuery.toLowerCase()))
+              emp.empName.toLowerCase().contains(_searchQuery.toLowerCase()) || emp.empId.toString().contains(_searchQuery.trim()))
           .toList();
     }
     list = List.from(list);
@@ -178,6 +180,7 @@ class _PayrollScreenState extends State<PayrollScreen> {
       if (confirm == true) await _saveDraft();
     }
 
+    _loadSentIds();
     setState(() {
       _isLoading = true;
       _employees = [];
@@ -997,6 +1000,56 @@ await _apiService.updateDraft(
 ''';
   }
 
+  // ==============================================================
+  // 📲 إرسال واتساب لموظف واحد من كارته + حالة «تم الإرسال»
+  // ==============================================================
+  Future<void> _loadSentIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList('payroll_sent_${_selectedYear}_$_selectedMonth') ?? [];
+    if (!mounted) return;
+    setState(() => _sentIds = list.map(int.tryParse).whereType<int>().toSet());
+  }
+
+  Future<void> _markSent(int empId) async {
+    setState(() => _sentIds.add(empId));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      'payroll_sent_${_selectedYear}_$_selectedMonth',
+      _sentIds.map((i) => i.toString()).toList(),
+    );
+  }
+
+  Future<void> _sendWhatsAppSingle(PayrollModel emp) async {
+    if (emp.mobile1 == null || emp.mobile1!.isEmpty) {
+      _showSnackBar('لا يوجد رقم هاتف لهذا الموظف', AppColors.warning);
+      return;
+    }
+    String phone = emp.mobile1!.replaceAll(' ', '').replaceAll('-', '');
+    if (phone.startsWith('0')) phone = phone.substring(1);
+    if (!phone.startsWith('+20')) phone = '+20$phone';
+    final url = Uri.parse("https://wa.me/$phone?text=${Uri.encodeComponent(_buildWhatsAppMessage(emp))}");
+    try {
+      if (await canLaunchUrl(url)) {
+        await launchUrl(url, mode: LaunchMode.externalApplication);
+        await _markSent(emp.empId);
+      } else {
+        _showSnackBar('تعذر فتح واتساب', AppColors.error);
+      }
+    } catch (_) {
+      _showSnackBar('تعذر فتح واتساب', AppColors.error);
+    }
+  }
+
+  void _selectUnsent() {
+    setState(() {
+      for (final e in _employees) {
+        e.isSelected = !_sentIds.contains(e.empId);
+      }
+    });
+    final count = _employees.where((e) => e.isSelected).length;
+    _showSnackBar('تم تحديد $count موظف لم يُرسل لهم بعد', AppColors.success);
+  }
+
   void _toggleSelectAll(bool? value) {
     setState(() {
       for (var emp in _filteredEmployees) {
@@ -1040,8 +1093,8 @@ await _apiService.updateDraft(
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _sortOption('الاسم', 'name', Icons.sort_by_alpha),
             _sortOption('كود الموظف', 'code', Icons.badge),
+            _sortOption('الاسم', 'name', Icons.sort_by_alpha),
             _sortOption('الصافي', 'net', Icons.attach_money),
             _sortOption('أيام الغياب', 'absence', Icons.event_busy),
           ],
@@ -1813,7 +1866,7 @@ await _apiService.updateDraft(
             controller: _searchController,
             style: TextStyle(color: AppColors.getText(context)),
             decoration: InputDecoration(
-              hintText: 'بحث بالاسم...',
+              hintText: 'بحث بالاسم أو الكود...',
               hintStyle: TextStyle(color: AppColors.getTextSecondary(context)),
               prefixIcon: Icon(Icons.search, size: 20, color: AppColors.getTextSecondary(context)),
               suffixIcon: _searchQuery.isNotEmpty
@@ -1843,6 +1896,19 @@ await _apiService.updateDraft(
               const SizedBox(width: 8),
               Text('تحديد الكل',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.getText(context))),
+              if (!_isApproved && _sentIds.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                TextButton(
+                  onPressed: _selectUnsent,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('تحديد من لم يُرسل لهم',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+                ),
+              ],
               const Spacer(),
               if (_showComparison)
                 Container(
@@ -1888,21 +1954,10 @@ await _apiService.updateDraft(
   }
 
   Widget _buildPayrollHeader() {
-    final totalBase = _employees.fold(0.0, (s, e) => s + e.baseSalary);
-    final totalExtra = _employees.fold(0.0, (s, e) => s + e.extraTime + e.badal + e.reward);
-    final totalSub = _employees.fold(0.0, (s, e) => s + e.totalDeductions);
     final totalNet = _employees.fold(0.0, (s, e) => s + e.netForEmployee);
-    final totalAbsenceDays = _employees.fold(0, (s, e) => s + e.absenceDays);
-    final gross = totalBase + totalExtra;
-    final denom = gross + totalSub;
-    final baseShare = denom == 0 ? 0.0 : totalBase / denom * 100;
-    final extraShare = denom == 0 ? 0.0 : totalExtra / denom * 100;
-    final subShare = denom == 0 ? 0.0 : totalSub / denom * 100;
     final progress = _employees.isEmpty ? 0.0 : _selectedCount / _employees.length;
 
     const gold = Color(0xFFE8B54D);
-    const lightBlue = Color(0xFF8FC1F0);
-    const softRed = Color(0xFFEF9A9A);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
@@ -1965,70 +2020,44 @@ await _apiService.updateDraft(
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          const Text('إجمالي الصافي المستحق',
+              style: TextStyle(color: Colors.white70, fontSize: 12.5)),
+          const SizedBox(height: 2),
+          Text('${_fmt(totalNet)} جنيه',
+              style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.10),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withOpacity(0.20)),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('إجمالي الصافي المستحق',
-                        style: TextStyle(color: Colors.white70, fontSize: 12.5)),
-                    const SizedBox(height: 2),
-                    Text('${_fmt(totalNet)} جنيه',
-                        style: const TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    Text('${_employees.length} موظفًا • $totalAbsenceDays أيام غياب • $_loanEmployeesCount سلف',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                    const Text('إجماليات المحددين',
+                        style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.bold)),
+                    Text('الموظفين $_selectedCount / ${_employees.length}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                   ],
                 ),
-              ),
-              if (denom > 0)
-                SizedBox(
-                  width: 92,
-                  height: 92,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      PieChart(
-                        PieChartData(
-                          borderData: FlBorderData(show: false),
-                          sectionsSpace: 2,
-                          centerSpaceRadius: 29,
-                          startDegreeOffset: -90,
-                          sections: [
-                            if (totalBase > 0)
-                              PieChartSectionData(value: totalBase, color: gold, showTitle: false, radius: 13),
-                            if (totalExtra > 0)
-                              PieChartSectionData(value: totalExtra, color: lightBlue, showTitle: false, radius: 13),
-                            if (totalSub > 0)
-                              PieChartSectionData(value: totalSub, color: softRed, showTitle: false, radius: 13),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(_compact(gross),
-                              style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w800)),
-                          const Text('إجمالي الاستحقاق',
-                              style: TextStyle(color: Colors.white70, fontSize: 8.5)),
-                        ],
-                      ),
-                    ],
-                  ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _headerStat('الاستحقاقات', _totalAdditions),
+                    _headerDivider(),
+                    _headerStat('الاستقطاعات', _totalDeductions),
+                    _headerDivider(),
+                    _headerStat('السلف', _totalSolfa),
+                    _headerDivider(),
+                    _headerStat('صافي المطلوب', _totalNetForEmployee, highlight: true),
+                  ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              _legendDot(gold, 'أساسي ${baseShare.toStringAsFixed(0)}٪'),
-              const SizedBox(width: 14),
-              _legendDot(lightBlue, 'إضافات ${extraShare.toStringAsFixed(0)}٪'),
-              const SizedBox(width: 14),
-              _legendDot(softRed, 'خصومات ${subShare.toStringAsFixed(0)}٪'),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -2055,16 +2084,38 @@ await _apiService.updateDraft(
     );
   }
 
-  Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 5),
-        Text(label, style: const TextStyle(color: Colors.white, fontSize: 11.5)),
-      ],
+  Widget _headerStat(String label, double value, {bool highlight = false}) {
+    const gold = Color(0xFFE8B54D);
+    return Expanded(
+      child: Column(
+        children: [
+          Text(label,
+              style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+              overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 3),
+          Text(_fmt(value),
+              style: TextStyle(
+                  color: highlight ? gold : Colors.white,
+                  fontSize: highlight ? 16.5 : 15,
+                  fontWeight: FontWeight.w800)),
+        ],
+      ),
     );
   }
+
+  Widget _headerDivider() {
+    return Container(
+      width: 1,
+      height: 34,
+      color: Colors.white.withOpacity(0.22),
+    );
+  }
+
+
+
+
+
+
 
   // ==============================================================
   // ⚠️ شريط الانتباه
@@ -2115,6 +2166,7 @@ await _apiService.updateDraft(
             _filterChip('غياب', 'absence', _absentEmployeesCount),
             _filterChip('سلف', 'loan', _loanEmployeesCount),
             _filterChip('سالب', 'negative', _negativeNetCount),
+            _filterChip('لم يُرسل', 'unsent', _employees.where((e) => !_sentIds.contains(e.empId)).length),
             if (_statusFilter == 'attention') _filterChip('يحتاج انتباه', 'attention', null),
           ],
         ),
@@ -2162,8 +2214,6 @@ await _apiService.updateDraft(
       }
     }
 
-    final initial = emp.empName.trim().isNotEmpty ? emp.empName.trim()[0] : '؟';
-
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 5),
       elevation: 1,
@@ -2197,18 +2247,6 @@ await _apiService.updateDraft(
                       ),
                     ),
                   if (!_isApproved) const SizedBox(width: 6),
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: isNegative
-                        ? AppColors.error.withOpacity(0.12)
-                        : AppColors.primary.withOpacity(0.12),
-                    child: Text(initial,
-                        style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isNegative ? AppColors.error : AppColors.primaryDark)),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2229,7 +2267,7 @@ await _apiService.updateDraft(
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${emp.job ?? 'بدون وظيفة'}${emp.branchName != null ? ' • ${emp.branchName}' : ''}',
+                          'كود ${emp.empId} • ${emp.job ?? 'بدون وظيفة'}${emp.branchName != null ? ' • ${emp.branchName}' : ''}',
                           style: TextStyle(fontSize: 12.5, color: AppColors.getTextSecondary(context)),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -2259,6 +2297,33 @@ await _apiService.updateDraft(
                         ),
                     ],
                   ),
+                  const SizedBox(width: 4),
+                  if (_sentIds.contains(emp.empId))
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check, size: 13, color: AppColors.success),
+                          SizedBox(width: 3),
+                          Text('تم الإرسال',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: AppColors.success)),
+                        ],
+                      ),
+                    )
+                  else
+                    IconButton(
+                      onPressed: () => _sendWhatsAppSingle(emp),
+                      icon: const FaIcon(FontAwesomeIcons.whatsapp, color: Color(0xFF25D366), size: 23),
+                      tooltip: 'إرسال كشف المرتب بالواتساب',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -2435,6 +2500,8 @@ await _apiService.updateDraft(
       list = list.where((e) => e.netForEmployee < 0).toList();
     } else if (_statusFilter == 'attention') {
       list = list.where((e) => e.netForEmployee < 0 || e.absenceDays >= 3).toList();
+    } else if (_statusFilter == 'unsent') {
+      list = list.where((e) => !_sentIds.contains(e.empId)).toList();
     }
 
     if (list.isEmpty) {

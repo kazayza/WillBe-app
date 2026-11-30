@@ -939,7 +939,7 @@ class ExpensesKPIPdfService {
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text('WillBee System',
+          pw.Text('WillBe System',
               style: pw.TextStyle(font: _arabicBoldFont, fontSize: 9, color: primaryColor)),
           pw.Text('تم إنشاء التقرير: ${now.day}/${now.month}/${now.year} - ${now.hour}:${now.minute.toString().padLeft(2, '0')}',
               style: pw.TextStyle(font: _arabicFont, fontSize: 8, color: grayColor),

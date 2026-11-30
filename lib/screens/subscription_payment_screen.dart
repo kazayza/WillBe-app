@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../services/api_service.dart';
 import '../providers/auth_provider.dart';
 enum SubscriptionType { study, bus }
@@ -145,6 +147,38 @@ IconData get _screenIcon => _isBus ? Icons.directions_bus_rounded : Icons.paymen
     super.dispose();
   }
 
+  // اختيار العام الدراسي الحالي من اسم العام نفسه (يبدأ في سبتمبر،
+  // والاسم مكتوب بسنتين مثل «2027-2026») وإلا أقرب عام سابق
+  Map<String, dynamic> _pickCurrentSession(List<dynamic> sessions) {
+    final now = DateTime.now();
+    final startYear = now.month >= 9 ? now.year : now.year - 1;
+    Map<String, dynamic>? bestPast;
+    int bestPastYear = -1;
+    for (final s in sessions) {
+      final years = RegExp(r'\d{4}')
+          .allMatches((s['Sessions'] ?? '').toString())
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      if (years.length < 2) continue;
+      final smaller = years.reduce((a, b) => a < b ? a : b);
+      if (smaller == startYear) return Map<String, dynamic>.from(s as Map);
+      if (smaller < startYear && smaller > bestPastYear) {
+        bestPastYear = smaller;
+        bestPast = Map<String, dynamic>.from(s as Map);
+      }
+    }
+    return bestPast ?? Map<String, dynamic>.from(sessions.first as Map);
+  }
+
+  String get _sessionName {
+    for (final s in _sessions) {
+      if (s['IDSession'] == _selectedSessionId) {
+        return (s['Sessions'] ?? '').toString();
+      }
+    }
+    return '';
+  }
+
   // ═══════════════════════════════════════════════════════════════
   // تحميل البيانات الأولية
   // ═══════════════════════════════════════════════════════════════
@@ -156,6 +190,12 @@ IconData get _screenIcon => _isBus ? Icons.directions_bus_rounded : Icons.paymen
         _sessions = sessions;
         _isLoadingData = false;
       });
+      // العام الدراسي الحالي تلقائيًا + تحميل أطفاله فورًا
+      if (_sessions.isNotEmpty) {
+        final current = _pickCurrentSession(_sessions);
+        setState(() => _selectedSessionId = current['IDSession']);
+        await _loadChildren(_selectedSessionId!);
+      }
     } catch (e) {
       setState(() => _isLoadingData = false);
       _showSnackBar('فشل تحميل البيانات: $e', isError: true);
@@ -355,8 +395,26 @@ void _filterChildren(String query) {
       return;
     }
 
+    // تنبيهات: تجاوز المتبقي + تكرار رقم الإيصال (لا تمنع الحفظ)
+    final warnings = <String>[];
+    final remaining =
+        (_subscriptionData?['summary']?['remaining'] as num?)?.toDouble();
+    if (remaining != null && amount > remaining) {
+      warnings.add(
+          'المبلغ أكبر من المتبقي (${_currencyFormat.format(remaining)} ج.م)');
+    }
+    final receiptText = _receiptController.text.trim();
+    if (receiptText.isNotEmpty) {
+      final check = await ApiService.checkReceiptNumber(receiptText);
+      if (check['exists'] == true) {
+        final otherChild = (check['childName'] ?? '').toString();
+        warnings.add(
+            'رقم الإيصال هذا مسجل من قبل${otherChild.isNotEmpty ? ' للطفل $otherChild' : ''}');
+      }
+    }
+
     // ✅ عرض Bottom Sheet للتأكيد
-    final confirm = await _showPaymentConfirmation(amount);
+    final confirm = await _showPaymentConfirmation(amount, warnings: warnings);
     if (confirm != true) return;
 
     setState(() => _isSaving = true);
@@ -398,15 +456,264 @@ void _filterChildren(String query) {
 
       if (result['success'] == true) {
         HapticFeedback.heavyImpact();
-        _showSnackBar(result['message'] ?? 'تم التحصيل بنجاح');
+        final childName = _selectedChild!['FullNameArabic'] ?? '';
+        final fatherPhone =
+            (_selectedChild!['FatherMobile1'] ?? '').toString();
+        final motherPhone =
+            (_selectedChild!['MotherMobile1'] ?? '').toString();
+        final receiptLabel = _receiptController.text.trim().isNotEmpty
+            ? _receiptController.text.trim()
+            : '${result['id'] ?? ''}';
+        final payDateLabel = _dateFormat.format(_payDate);
+        final itemLabel =
+            '${_isBus ? 'اشتراك الباص' : 'اشتراك الدراسة'}${_sessionName.isNotEmpty ? ' — $_sessionName' : ''}';
         _loadSubscriptionDetails();
         _clearPaymentForm();
+        await _showSuccessSheet(
+          childName: childName.toString(),
+          itemLabel: itemLabel,
+          amount: amount,
+          receiptLabel: receiptLabel,
+          payDateLabel: payDateLabel,
+          fatherPhone: fatherPhone,
+          motherPhone: motherPhone,
+        );
       } else {
         _showSnackBar(result['message'] ?? 'فشل التحصيل', isError: true);
       }
     } catch (e) {
       setState(() => _isSaving = false);
       _showSnackBar('فشل التحصيل: $e', isError: true);
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // ورقة نجاح التحصيل + سؤال إرسال الإيصال لولي الأمر
+  // ═══════════════════════════════════════════════════════════════
+
+  Future<void> _showSuccessSheet({
+    required String childName,
+    required String itemLabel,
+    required double amount,
+    required String receiptLabel,
+    required String payDateLabel,
+    required String fatherPhone,
+    required String motherPhone,
+  }) async {
+    final hasFather = fatherPhone.trim().isNotEmpty;
+    final hasMother = motherPhone.trim().isNotEmpty;
+    String selectedPhone = hasFather ? fatherPhone : motherPhone;
+    String selectedWho = hasFather ? 'الأب' : 'الأم';
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: _isDark ? const Color(0xFF1E1E2E) : Colors.white,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(30),
+              topRight: Radius.circular(30),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _isDark ? Colors.grey[700] : Colors.grey[300],
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: _successColor.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.check_rounded,
+                    color: _successColor, size: 40),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'تم التحصيل بنجاح',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: _isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'تم تحصيل ${_currencyFormat.format(amount)} ج.م من $childName',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: _isDark ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+              Text(
+                '$itemLabel — رقم الإيصال: $receiptLabel',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: _isDark ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+              const SizedBox(height: 24),
+              if (hasFather || hasMother) ...[
+                Text(
+                  'هل تريد إرسال الإيصال لولي الأمر؟',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: _isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+                if (hasFather && hasMother) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: Text('الأب — $fatherPhone'),
+                          selected: selectedWho == 'الأب',
+                          onSelected: (_) => setSheetState(() {
+                            selectedWho = 'الأب';
+                            selectedPhone = fatherPhone;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: Text('الأم — $motherPhone'),
+                          selected: selectedWho == 'الأم',
+                          onSelected: (_) => setSheetState(() {
+                            selectedWho = 'الأم';
+                            selectedPhone = motherPhone;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text('لا، إغلاق'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          await _sendReceiptWhatsApp(
+                            phone: selectedPhone,
+                            childName: childName,
+                            itemLabel: itemLabel,
+                            amount: amount,
+                            receiptLabel: receiptLabel,
+                            payDateLabel: payDateLabel,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                        icon: const Icon(Icons.send_rounded, size: 18),
+                        label: const Text(
+                          'إرسال بالواتساب',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF25D366),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Text(
+                  'لا يوجد رقم هاتف مسجل لهذا الطفل',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text('إغلاق'),
+                  ),
+                ),
+              ],
+              SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendReceiptWhatsApp({
+    required String phone,
+    required String childName,
+    required String itemLabel,
+    required double amount,
+    required String receiptLabel,
+    required String payDateLabel,
+  }) async {
+    var p = phone.replaceAll(' ', '').replaceAll('-', '');
+    if (p.startsWith('0')) p = p.substring(1);
+    if (!p.startsWith('+20')) p = '+20$p';
+    final message = 'حضانة WillBe\n'
+        'إيصال تحصيل\n'
+        'الطفل: $childName\n'
+        'البند: $itemLabel\n'
+        'المبلغ: ${_currencyFormat.format(amount)} ج.م\n'
+        'التاريخ: $payDateLabel\n'
+        'رقم الإيصال: $receiptLabel\n'
+        'شكرًا لكم.\n'
+        'مع تحيات إدارة الحسابات';
+    final url =
+        Uri.parse("https://wa.me/$p?text=${Uri.encodeComponent(message)}");
+    try {
+      if (await canLaunchUrl(url)) {
+        await launchUrl(url, mode: LaunchMode.externalApplication);
+      } else if (mounted) {
+        _showSnackBar('تعذر فتح واتساب', isError: true);
+      }
+    } catch (_) {
+      if (mounted) _showSnackBar('تعذر فتح واتساب', isError: true);
     }
   }
 
@@ -426,7 +733,8 @@ void _filterChildren(String query) {
   // Bottom Sheet للتأكيد
   // ═══════════════════════════════════════════════════════════════
 
-  Future<bool?> _showPaymentConfirmation(double amount) {
+  Future<bool?> _showPaymentConfirmation(double amount,
+      {List<String> warnings = const []}) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -507,6 +815,18 @@ void _filterChildren(String query) {
                     _dateFormat.format(_payDate),
                     Icons.calendar_today_rounded,
                   ),
+                  const Divider(height: 24),
+                  _buildConfirmationRow(
+                    'العام الدراسي',
+                    _sessionName,
+                    Icons.school_rounded,
+                  ),
+                  const Divider(height: 24),
+                  _buildConfirmationRow(
+                    'الفرع',
+                    _selectedChild!['branchName'] ?? 'غير مسجل',
+                    Icons.location_on_rounded,
+                  ),
                   if (_selectedInstallmentId != null) ...[
                     const Divider(height: 24),
                     _buildConfirmationRow(
@@ -519,6 +839,37 @@ void _filterChildren(String query) {
                 ],
               ),
             ),
+            if (warnings.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: _warningColor.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border:
+                      Border.all(color: _warningColor.withOpacity(0.5)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: _warningColor, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        warnings.join('\n'),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: _isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
 
             // Buttons
@@ -1049,6 +1400,29 @@ void _filterChildren(String query) {
     fontSize: 13,
   ),
 ),
+if (_selectedChild?['branchName'] != null)
+  Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(
+          Icons.location_on_rounded,
+          size: 14,
+          color: _infoColor,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          'الفرع: ${_selectedChild!['branchName']}',
+          style: const TextStyle(
+            color: _infoColor,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  ),
 if (_isBus && _subscriptionData!['finance']?['BusLineName'] != null)
   Padding(
     padding: const EdgeInsets.only(top: 4),
@@ -1514,6 +1888,60 @@ if (_isBus && _subscriptionData!['finance']?['BusLineName'] != null)
           ),
           const SizedBox(height: 24),
 
+          // الفرع (تلقائي من ملف الطفل)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: _isDark ? Colors.grey[800] : Colors.grey[50],
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _isDark ? Colors.grey[700]! : Colors.grey[300]!,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _infoColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.location_on_rounded,
+                    color: _infoColor,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'الفرع (تلقائي من ملف الطفل)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _isDark ? Colors.grey[500] : Colors.grey[600],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _selectedChild?['branchName'] ??
+                          'لا يوجد فرع مسجل لهذا الطفل',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: _selectedChild?['branchName'] != null
+                            ? (_isDark ? Colors.white : Colors.black87)
+                            : _warningColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // تاريخ الدفع
           InkWell(
             onTap: _selectPayDate,
@@ -1580,7 +2008,11 @@ if (_isBus && _subscriptionData!['finance']?['BusLineName'] != null)
             label: 'المبلغ المدفوع',
             icon: Icons.attach_money_rounded,
             suffix: 'ج.م',
-            keyboardType: TextInputType.number,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+            ],
           ),
           const SizedBox(height: 16),
 
@@ -1664,10 +2096,12 @@ if (_isBus && _subscriptionData!['finance']?['BusLineName'] != null)
     String? suffix,
     TextInputType? keyboardType,
     int maxLines = 1,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
       maxLines: maxLines,
       style: TextStyle(
         color: _isDark ? Colors.white : Colors.black87,

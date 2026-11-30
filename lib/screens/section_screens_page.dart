@@ -28,6 +28,7 @@ import 'CRM_KPI_dashboard_screen.dart';
 import 'unified_interactions_screen.dart';
 import 'subscription_payment_screen.dart';
 import 'general_income_screen.dart';
+import 'income_review_screen.dart';
 import 'all_incomes_screen.dart';
 import 'income_kpi_screen.dart';
 import 'classes_dashboard_screen.dart';
@@ -119,6 +120,7 @@ class _SectionScreensPageState extends State<SectionScreensPage>
     'frm_MonthlySubscrip': () => const SubscriptionPaymentScreen(type: SubscriptionType.study),
     'frm_IncomBus': () => const SubscriptionPaymentScreen(type: SubscriptionType.bus),
     'frm_income':()=>const GeneralIncomeScreen(),
+    'frm_incomMoragaa':()=>const IncomeReviewScreen(),
     'frmListIncome':()=>const AllIncomesScreen(),
     'IncomeKPI':()=>const IncomeKpiScreen(),
     'frm_incomeKindEdite':()=> const GenericKindsScreen(isIncome: true),

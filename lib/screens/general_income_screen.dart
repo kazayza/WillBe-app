@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
 import '../providers/auth_provider.dart';
@@ -83,6 +84,49 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
   
   final _currencyFormat = NumberFormat('#,###', 'ar_EG');
   final _dateFormat = DateFormat('dd/MM/yyyy', 'ar_EG');
+
+  // اختيار العام الدراسي الحالي من اسم العام نفسه (يبدأ في سبتمبر،
+  // والاسم مكتوب بسنتين مثل «2027-2026») وإلا أقرب عام سابق
+  Map<String, dynamic> _pickCurrentSession(List<dynamic> sessions) {
+    final now = DateTime.now();
+    final startYear = now.month >= 9 ? now.year : now.year - 1;
+    Map<String, dynamic>? bestPast;
+    int bestPastYear = -1;
+    for (final s in sessions) {
+      final years = RegExp(r'\d{4}')
+          .allMatches((s['Sessions'] ?? '').toString())
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      if (years.length < 2) continue;
+      final smaller = years.reduce((a, b) => a < b ? a : b);
+      if (smaller == startYear) return Map<String, dynamic>.from(s as Map);
+      if (smaller < startYear && smaller > bestPastYear) {
+        bestPastYear = smaller;
+        bestPast = Map<String, dynamic>.from(s as Map);
+      }
+    }
+    return bestPast ?? Map<String, dynamic>.from(sessions.first as Map);
+  }
+
+  // تطبيع عربي للبحث: تجاهل الهمزات والتشكيل والتاء المربوطة والألف المقصورة
+  String _normalizeArabic(String input) {
+    var s = input.toLowerCase();
+    s = s.replaceAll(RegExp(r'[\u064B-\u065F\u0670\u0640]'), '');
+    s = s.replaceAll(RegExp(r'[أإآٱ]'), 'ا');
+    s = s
+        .replaceAll('ؤ', 'و')
+        .replaceAll('ئ', 'ي')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي');
+    return s.trim();
+  }
+
+  bool get _isFormDirty =>
+      _amountController.text.isNotEmpty ||
+      _receiptController.text.isNotEmpty ||
+      _notesController.text.isNotEmpty ||
+      _selectedKindId != null ||
+      _selectedChild != null;
 
   bool get _isDark => Theme.of(context).brightness == Brightness.dark;
 
@@ -169,10 +213,15 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
           _branches = branches;
           _groupedKinds = grouped;
           _children = children; // 👈 حفظنا القائمة
-          _filteredChildren = children.take(20).toList(); // جهزنا أول 20 للبحث
+          _filteredChildren = children.take(30).toList(); // جهزنا أول 30 للبحث
           
           if (_branches.isNotEmpty) {
             _selectedBranchId = _branches[0]['IDbranch']; // فرع افتراضي
+          }
+
+          if (_sessions.isNotEmpty) {
+            _selectedSessionId =
+                _pickCurrentSession(_sessions)['IDSession']; // العام الحالي
           }
           
           _isLoadingData = false;
@@ -180,6 +229,7 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
         _contentAnimController.forward();
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoadingData = false);
       _showSnackBar('فشل تحميل البيانات: $e', isError: true);
     }
@@ -208,16 +258,18 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
   // ═══════════════════════════════════════════════════════════════
 
   void _filterChildren(String query) {
-    if (query.isEmpty) {
-      setState(() => _filteredChildren = _children);
-    } else {
-      setState(() {
-        _filteredChildren = _children.where((child) {
-          final name = (child['FullNameArabic'] ?? '').toString().toLowerCase();
-          return name.contains(query.toLowerCase());
-        }).toList();
-      });
-    }
+    final q = _normalizeArabic(query);
+    setState(() {
+      _filteredChildren = (q.isEmpty
+              ? _children
+              : _children
+                  .where((child) => _normalizeArabic(
+                          (child['FullNameArabic'] ?? '').toString())
+                      .contains(q))
+                  .toList())
+          .take(30)
+          .toList();
+    });
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -244,11 +296,9 @@ void _selectChild(Map<String, dynamic> child) {
       // أولوية 1: لو الطفل عنده سنة مسجلة في بياناته، نختارها
       if (child['LastSessionID'] != null) {
          _selectedSessionId = child['LastSessionID'];
-      } 
-      // أولوية 2: لو معندوش، نصفر الاختيار عشان نجبر المستخدم يختار
-      else {
-         _selectedSessionId = null; 
       }
+      // إن لم تكن للطفل سنة مسجلة يبقى الاختيار الحالي كما هو
+      // (العام الحالي افتراضيًا، أو «بدون عام» إن اختاره المستخدم)
     });
   }
 
@@ -325,8 +375,32 @@ void _selectChild(Map<String, dynamic> child) {
       }
     }
 
+    // اسم العام المالي المختار لعرضه في التأكيد
+    String sessionLabel = 'بدون عام';
+    if (_selectedSessionId != null && _selectedSessionId != 0) {
+      for (final s in _sessions) {
+        if (s['IDSession'] == _selectedSessionId) {
+          sessionLabel = (s['Sessions'] ?? 'بدون عام').toString();
+          break;
+        }
+      }
+    }
+
+    // تنبيه تكرار رقم الإيصال (لا يمنع الحفظ)
+    String? receiptWarning;
+    final receiptText = _receiptController.text.trim();
+    if (receiptText.isNotEmpty) {
+      final check = await ApiService.checkReceiptNumber(receiptText);
+      if (check['exists'] == true) {
+        final otherChild = (check['childName'] ?? '').toString();
+        receiptWarning =
+            'رقم الإيصال هذا مسجل من قبل${otherChild.isNotEmpty ? ' للطفل $otherChild' : ''}';
+      }
+    }
+
     // ✅ عرض Bottom Sheet للتأكيد
-    final confirm = await _showPaymentConfirmation(amount, kindName);
+    final confirm = await _showPaymentConfirmation(amount, kindName,
+        sessionLabel: sessionLabel, receiptWarning: receiptWarning);
     if (confirm != true) return;
 
     setState(() => _isSaving = true);
@@ -350,7 +424,7 @@ void _selectChild(Map<String, dynamic> child) {
         childId: _selectedChild!['ID_Child'],
         branchId: _selectedBranchId!,
         kindId: _selectedKindId!,
-        sessionId: _selectedSessionId!,
+        sessionId: (_selectedSessionId == 0) ? null : _selectedSessionId,
         receiptNo:
             _receiptController.text.isEmpty ? null : _receiptController.text,
         notes: _notesController.text.isEmpty ? null : _notesController.text,
@@ -363,8 +437,23 @@ void _selectChild(Map<String, dynamic> child) {
 
       if (result['success'] == true) {
         HapticFeedback.heavyImpact();
-        _showSnackBar(result['message'] ?? 'تم التحصيل بنجاح');
+        final childName = (_selectedChild!['FullNameArabic'] ?? '').toString();
+        final fatherPhone = (_selectedChild!['FatherMobile1'] ?? '').toString();
+        final motherPhone = (_selectedChild!['MotherMobile1'] ?? '').toString();
+        final receiptLabel = _receiptController.text.trim().isNotEmpty
+            ? _receiptController.text.trim()
+            : '${result['id'] ?? ''}';
+        final payDateLabel = _dateFormat.format(_payDate);
         _clearForm();
+        await _showSuccessSheet(
+          childName: childName,
+          kindName: kindName,
+          amount: amount,
+          receiptLabel: receiptLabel,
+          payDateLabel: payDateLabel,
+          fatherPhone: fatherPhone,
+          motherPhone: motherPhone,
+        );
       } else {
         _showSnackBar(result['message'] ?? 'فشل التحصيل', isError: true);
       }
@@ -374,13 +463,247 @@ void _selectChild(Map<String, dynamic> child) {
     }
   }
 
+  // ═══════════════════════════════════════════════════════════════
+  // ورقة نجاح التحصيل + سؤال إرسال الإيصال لولي الأمر
+  // ═══════════════════════════════════════════════════════════════
+
+  Future<void> _showSuccessSheet({
+    required String childName,
+    required String kindName,
+    required double amount,
+    required String receiptLabel,
+    required String payDateLabel,
+    required String fatherPhone,
+    required String motherPhone,
+  }) async {
+    final hasFather = fatherPhone.trim().isNotEmpty;
+    final hasMother = motherPhone.trim().isNotEmpty;
+    String selectedPhone = hasFather ? fatherPhone : motherPhone;
+    String selectedWho = hasFather ? 'الأب' : 'الأم';
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: _isDark ? const Color(0xFF1E1E2E) : Colors.white,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(30),
+              topRight: Radius.circular(30),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _isDark ? Colors.grey[700] : Colors.grey[300],
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: _successColor.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.check_rounded,
+                    color: _successColor, size: 40),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'تم التحصيل بنجاح',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                  color: _isDark ? Colors.white : Colors.black87,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'تم تحصيل ${_currencyFormat.format(amount)} ج.م من $childName',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: _isDark ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+              Text(
+                '$kindName — رقم الإيصال: $receiptLabel',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: _isDark ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ),
+              const SizedBox(height: 24),
+              if (hasFather || hasMother) ...[
+                Text(
+                  'هل تريد إرسال الإيصال لولي الأمر؟',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: _isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+                if (hasFather && hasMother) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: Text('الأب — $fatherPhone'),
+                          selected: selectedWho == 'الأب',
+                          onSelected: (_) => setSheetState(() {
+                            selectedWho = 'الأب';
+                            selectedPhone = fatherPhone;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: Text('الأم — $motherPhone'),
+                          selected: selectedWho == 'الأم',
+                          onSelected: (_) => setSheetState(() {
+                            selectedWho = 'الأم';
+                            selectedPhone = motherPhone;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Text('لا، إغلاق'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        onPressed: () async {
+                          await _sendReceiptWhatsApp(
+                            phone: selectedPhone,
+                            childName: childName,
+                            kindName: kindName,
+                            amount: amount,
+                            receiptLabel: receiptLabel,
+                            payDateLabel: payDateLabel,
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                        icon: const Icon(Icons.send_rounded, size: 18),
+                        label: const Text(
+                          'إرسال بالواتساب',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF25D366),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Text(
+                  'لا يوجد رقم هاتف مسجل لهذا الطفل',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _isDark ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Text('إغلاق'),
+                  ),
+                ),
+              ],
+              SizedBox(height: MediaQuery.of(ctx).padding.bottom + 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendReceiptWhatsApp({
+    required String phone,
+    required String childName,
+    required String kindName,
+    required double amount,
+    required String receiptLabel,
+    required String payDateLabel,
+  }) async {
+    var p = phone.replaceAll(' ', '').replaceAll('-', '');
+    if (p.startsWith('0')) p = p.substring(1);
+    if (!p.startsWith('+20')) p = '+20$p';
+    final message = 'حضانة WillBe\n'
+        'إيصال تحصيل\n'
+        'الطفل: $childName\n'
+        'البند: $kindName\n'
+        'المبلغ: ${_currencyFormat.format(amount)} ج.م\n'
+        'التاريخ: $payDateLabel\n'
+        'رقم الإيصال: $receiptLabel\n'
+        'شكرًا لكم.\n'
+        'مع تحيات إدارة الحسابات';
+    final url =
+        Uri.parse("https://wa.me/$p?text=${Uri.encodeComponent(message)}");
+    try {
+      if (await canLaunchUrl(url)) {
+        await launchUrl(url, mode: LaunchMode.externalApplication);
+      } else if (mounted) {
+        _showSnackBar('تعذر فتح واتساب', isError: true);
+      }
+    } catch (_) {
+      if (mounted) _showSnackBar('تعذر فتح واتساب', isError: true);
+    }
+  }
+
   void _clearForm() {
     _amountController.clear();
     _receiptController.clear();
     _notesController.clear();
+    _searchController.clear();
     setState(() {
       _selectedKindId = null;
       _selectedKindGroup = null;
+      // تفريغ كامل بعد الحفظ: الطفل أيضًا، حتى لا تبقى بيانات على الشاشة
+      _selectedChild = null;
+      _filteredChildren = _children.take(30).toList();
       _payDate = DateTime(
         DateTime.now().year,
         DateTime.now().month,
@@ -393,7 +716,8 @@ void _selectChild(Map<String, dynamic> child) {
   // Bottom Sheet للتأكيد
   // ═══════════════════════════════════════════════════════════════
 
-  Future<bool?> _showPaymentConfirmation(double amount, String kindName) {
+  Future<bool?> _showPaymentConfirmation(double amount, String kindName,
+      {required String sessionLabel, String? receiptWarning}) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -480,9 +804,45 @@ void _selectChild(Map<String, dynamic> child) {
                     _dateFormat.format(_payDate),
                     Icons.calendar_today_rounded,
                   ),
+                  const Divider(height: 24),
+                  _buildConfirmRow(
+                    'العام المالي',
+                    sessionLabel,
+                    Icons.school_rounded,
+                  ),
                 ],
               ),
             ),
+            if (receiptWarning != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                      color: const Color(0xFFF59E0B).withOpacity(0.5)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        color: Color(0xFFF59E0B), size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        receiptWarning,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: _isDark ? Colors.white : Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
 
             // Buttons
@@ -799,12 +1159,39 @@ IconData _getKindIcon(String kindName) {
   // BUILD
   // ═══════════════════════════════════════════════════════════════
 
+  Future<bool?> _confirmDiscard() {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('بيانات غير محفوظة'),
+        content: const Text(
+            'لديك بيانات مكتوبة لم تُحفظ. الخروج الآن سيفقدها.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('البقاء')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('الخروج')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor:
-          _isDark ? const Color(0xFF0F0F1E) : const Color(0xFFF8FAFC),
-      body: _isLoadingData ? _buildLoadingWidget() : _buildContent(),
+    return PopScope(
+      canPop: !_isFormDirty,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final leave = await _confirmDiscard();
+        if (leave == true && mounted) Navigator.pop(context);
+      },
+      child: Scaffold(
+        backgroundColor:
+            _isDark ? const Color(0xFF0F0F1E) : const Color(0xFFF8FAFC),
+        body: _isLoadingData ? _buildLoadingWidget() : _buildContent(),
+      ),
     );
   }
 
@@ -976,7 +1363,7 @@ IconData _getKindIcon(String kindName) {
                                 setState(() {
                                   _selectedChild = null;
                                   _searchController.clear();
-                                  _filteredChildren = _children;
+                                  _filteredChildren = _children.take(30).toList();
                                 });
                               },
                             )
@@ -1037,12 +1424,18 @@ IconData _getKindIcon(String kindName) {
                   isExpanded: true,
                   icon: Icon(Icons.keyboard_arrow_down, color: Colors.grey[600]),
                   style: TextStyle(color: Colors.grey[800], fontSize: 16, fontWeight: FontWeight.w600),
-                  items: _sessions.map((s) {
-                    return DropdownMenuItem<int>(
-                      value: s['IDSession'],
-                      child: Text(s['Sessions'] ?? ''),
-                    );
-                  }).toList(),
+                  items: [
+                    const DropdownMenuItem<int>(
+                      value: 0,
+                      child: Text('بدون عام مالي'),
+                    ),
+                    ..._sessions.map((s) {
+                      return DropdownMenuItem<int>(
+                        value: s['IDSession'],
+                        child: Text(s['Sessions'] ?? ''),
+                      );
+                    }),
+                  ],
                   onChanged: (value) {
                     HapticFeedback.lightImpact();
                     setState(() => _selectedSessionId = value);
@@ -1648,7 +2041,11 @@ Widget _buildKindListTile(
             label: 'المبلغ',
             icon: Icons.attach_money_rounded,
             suffix: 'ج.م',
-            keyboardType: TextInputType.number,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+            ],
           ),
           const SizedBox(height: 16),
 
@@ -1732,10 +2129,12 @@ Widget _buildKindListTile(
     String? suffix,
     TextInputType? keyboardType,
     int maxLines = 1,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
       maxLines: maxLines,
       style: TextStyle(
         color: _isDark ? Colors.white : Colors.black87,
