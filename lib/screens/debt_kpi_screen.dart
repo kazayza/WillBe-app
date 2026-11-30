@@ -14,6 +14,23 @@ class AdvancedKPIScreen extends StatefulWidget {
 
 class _AdvancedKPIScreenState extends State<AdvancedKPIScreen> {
   int? _selectedSessionId;
+  int _selectedMonth = -1; // -1 = تلقائي (أعلى شهر)
+  final _debtorsKey = GlobalKey();
+
+  // ═══════════════ لوحة الألوان — كحلي وذهبي ═══════════════
+  static const _navy = Color(0xFF16233F);
+  static const _navy2 = Color(0xFF22355C);
+  static const _gold = Color(0xFFC9A227);
+  static const _green = Color(0xFF159A66);
+  static const _greenBright = Color(0xFF2ECC8F);
+  static const _red = Color(0xFFC93B3B);
+  static const _orange = Color(0xFFD97A06);
+  static const _blue = Color(0xFF2F5DA8);
+
+  static const _monthNames = [
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+  ];
 
   @override
   void initState() {
@@ -27,13 +44,35 @@ class _AdvancedKPIScreenState extends State<AdvancedKPIScreen> {
     if (cp.branches.isEmpty) await cp.fetchBranches();
 
     if (cp.sessions.isNotEmpty) {
-      final current = cp.sessions.firstWhere(
-        (s) => s['IDSession'] == 4,
-        orElse: () => cp.sessions.first,
-      );
+      final current = _pickCurrentSession(cp.sessions) ?? cp.sessions.first;
       setState(() => _selectedSessionId = current['IDSession']);
       _loadData();
     }
+  }
+
+  /// اختيار العام الدراسي الحالي تلقائيًا:
+  /// العام يبدأ في سبتمبر، واسمه مكتوب بسنتين (الأصغر هي سنة البداية).
+  Map<String, dynamic>? _pickCurrentSession(List sessions) {
+    final now = DateTime.now();
+    final startYear = now.month >= 9 ? now.year : now.year - 1;
+    Map<String, dynamic>? fallback;
+    int? fallbackYear;
+    for (final s in sessions) {
+      final name = s['Sessions']?.toString() ?? '';
+      final years = RegExp(r'\d{4}')
+          .allMatches(name)
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      if (years.isEmpty) continue;
+      final start = years.reduce((a, b) => a < b ? a : b);
+      if (start == startYear) return s as Map<String, dynamic>;
+      if (start < startYear &&
+          (fallbackYear == null || start > fallbackYear)) {
+        fallbackYear = start;
+        fallback = s as Map<String, dynamic>;
+      }
+    }
+    return fallback;
   }
 
   Future<void> _loadData() async {
@@ -45,19 +84,36 @@ class _AdvancedKPIScreenState extends State<AdvancedKPIScreen> {
 
   double _safe(dynamic val) => double.tryParse(val?.toString() ?? '0') ?? 0.0;
 
-  String _formatCurrency(dynamic amount) {
-    double val = _safe(amount);
-    if (val >= 1000000) return '${(val / 1000000).toStringAsFixed(2)}M';
-    if (val >= 1000) return '${(val / 1000).toStringAsFixed(1)}K';
-    return val.toStringAsFixed(0);
+  /// نسبة معروضة بسقف 100%
+  double _rate(dynamic val) => _safe(val).clamp(0, 100).toDouble();
+
+  String _rateText(dynamic val) {
+    final r = _rate(val);
+    return r == r.roundToDouble()
+        ? r.toStringAsFixed(0)
+        : r.toStringAsFixed(1);
   }
 
-  // ═══════════════════════ الألوان ═══════════════════════
-  static const _primary = Color(0xFF6366F1);
-  static const _green = Color(0xFF10B981);
-  static const _red = Color(0xFFEF4444);
-  static const _orange = Color(0xFFF59E0B);
-  static const _blue = Color(0xFF3B82F6);
+  /// أرقام كاملة بفواصل آلاف — بلا اختصارات K وM
+  String _formatFull(dynamic amount) {
+    final fixed = _safe(amount).toStringAsFixed(0);
+    final neg = fixed.startsWith('-');
+    final digits = neg ? fixed.substring(1) : fixed;
+    final buf = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      buf.write(digits[i]);
+      final rest = digits.length - i - 1;
+      if (rest > 0 && rest % 3 == 0) buf.write(',');
+    }
+    return (neg ? '-' : '') + buf.toString();
+  }
+
+  Color _rateColor(dynamic val) {
+    final r = _safe(val);
+    if (r >= 85) return _green;
+    if (r >= 60) return _orange;
+    return _red;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -65,1045 +121,844 @@ class _AdvancedKPIScreenState extends State<AdvancedKPIScreen> {
     final cp = Provider.of<ChildrenProvider>(context);
     final isDark = Provider.of<ThemeProvider>(context).isDark;
     final data = dp.advancedKpiData;
-    final screenWidth = MediaQuery.of(context).size.width;
 
-    final bgColor = isDark ? const Color(0xFF0F172A) : const Color(0xFFF1F5F9);
-    final cardColor = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final textColor = isDark ? Colors.white : const Color(0xFF1E293B);
-    final subText = isDark ? Colors.grey[400]! : Colors.grey[600]!;
+    final bg = isDark ? const Color(0xFF0E1420) : const Color(0xFFF2F4F9);
+    final surface = isDark ? const Color(0xFF1A2438) : Colors.white;
+    final muted = isDark ? const Color(0xFF212D47) : const Color(0xFFEEF2F9);
+    final text = isDark ? Colors.white : _navy;
+    final sub = isDark ? const Color(0xFF9DB0CC) : const Color(0xFF5A6B8A);
+    final border =
+        isDark ? const Color(0xFF2A3A5C) : const Color(0xFFC9D3E4);
+
+    String sessionName = 'العام المالي';
+    for (final s in cp.sessions) {
+      if (s['IDSession'] == _selectedSessionId) {
+        sessionName = s['Sessions']?.toString() ?? sessionName;
+        break;
+      }
+    }
 
     return Scaffold(
-      backgroundColor: bgColor,
-      body: CustomScrollView(
-        slivers: [
-          // ═══════════ App Bar ═══════════
-          SliverAppBar(
-            expandedHeight: 100,
-            floating: true,
-            pinned: true,
-            backgroundColor: _primary,
-            flexibleSpace: FlexibleSpaceBar(
-              title: const Text('💳 تحليل المدفوعات والأقساط',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
-              background: Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // ═══════════ الفلاتر ═══════════
-          SliverToBoxAdapter(
-            child: _buildFilters(cp, dp, isDark, cardColor, textColor, screenWidth),
-          ),
-
-          // ═══════════ المحتوى ═══════════
-          if (dp.isAdvancedKpiLoading)
-            const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator(color: _primary)),
-            )
-          else if (data == null)
-            SliverFillRemaining(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.analytics_outlined, size: 64, color: subText),
-                    const SizedBox(height: 16),
-                    Text('اختر العام المالي لعرض المؤشرات',
-                        style: TextStyle(color: subText, fontSize: 16)),
-                  ],
-                ),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.all(12),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  _buildMainSummary(data['general'], isDark, screenWidth),
-                  const SizedBox(height: 12),
-
-                  _buildStatsGrid(data['general'], isDark, cardColor, textColor, screenWidth),
-                  const SizedBox(height: 12),
-
-if (data['types'] != null && (data['types'] as List).isNotEmpty)
-  _buildTypesComparison(
-    data['types'],
-    data['branches'],
-    isDark,
-    cardColor,
-    textColor,
-    screenWidth,
-  ),
-                  const SizedBox(height: 12),
-
-                  if (data['branches'] != null && (data['branches'] as List).isNotEmpty)
-                    _buildBranchesSection(data['branches'], isDark, cardColor, textColor),
-                  const SizedBox(height: 12),
-
-                  if (data['monthly'] != null && (data['monthly'] as List).isNotEmpty)
-                    _buildMonthlyChart(data['monthly'], isDark, cardColor, textColor, screenWidth),
-                  const SizedBox(height: 12),
-
-                  _buildInsightsSection(dp.advancedInsights, isDark, cardColor, textColor),
-                  const SizedBox(height: 12),
-
-                  if (data['topDebtors'] != null && (data['topDebtors'] as List).isNotEmpty)
-                    _buildTopDebtors(data['topDebtors'], isDark, cardColor, textColor, screenWidth),
-                  const SizedBox(height: 40),
-                ]),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════
-  //                     الفلاتر
-  // ═══════════════════════════════════════════════════════════
-  Widget _buildFilters(ChildrenProvider cp, DebtProvider dp, bool isDark,
-      Color cardColor, Color textColor, double screenWidth) {
-    return Container(
-      margin: const EdgeInsets.all(12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 2)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('🔍 الفلاتر',
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: textColor)),
-          const SizedBox(height: 10),
-
-          // العام المالي + الفرع
-          screenWidth < 360
-              ? Column(
-                  children: [
-                    _buildStyledDropdown<int>(
-                      value: _selectedSessionId,
-                      hint: 'العام المالي',
-                      icon: Icons.calendar_today_rounded,
-                      items: cp.sessions
-                          .map((s) => DropdownMenuItem<int>(
-                              value: s['IDSession'],
-                              child: Text(s['Sessions'],
-                                  style: const TextStyle(fontSize: 12))))
-                          .toList(),
-                      onChanged: (v) {
-                        setState(() => _selectedSessionId = v);
-                        _loadData();
-                      },
-                      isDark: isDark,
-                    ),
-                    const SizedBox(height: 8),
-                    _buildStyledDropdown<int>(
-                      value: dp.kpiSelectedBranchId,
-                      hint: 'كل الفروع',
-                      icon: Icons.store_rounded,
-                      items: [
-                        const DropdownMenuItem<int>(
-                            value: null,
-                            child: Text('كل الفروع',
-                                style: TextStyle(fontSize: 12))),
-                        ...cp.branches.map((b) => DropdownMenuItem<int>(
-                            value: b['IDbranch'],
-                            child: Text(b['branchName'],
-                                style: const TextStyle(fontSize: 12)))),
-                      ],
-                      onChanged: (v) {
-                        if (_selectedSessionId != null) {
-                          dp.setKpiBranchFilter(v, _selectedSessionId!);
-                        }
-                      },
-                      isDark: isDark,
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(
-                      child: _buildStyledDropdown<int>(
-                        value: _selectedSessionId,
-                        hint: 'العام المالي',
-                        icon: Icons.calendar_today_rounded,
-                        items: cp.sessions
-                            .map((s) => DropdownMenuItem<int>(
-                                value: s['IDSession'],
-                                child: Text(s['Sessions'],
-                                    style: const TextStyle(fontSize: 12))))
-                            .toList(),
-                        onChanged: (v) {
-                          setState(() => _selectedSessionId = v);
-                          _loadData();
-                        },
-                        isDark: isDark,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _buildStyledDropdown<int>(
-                        value: dp.kpiSelectedBranchId,
-                        hint: 'كل الفروع',
-                        icon: Icons.store_rounded,
-                        items: [
-                          const DropdownMenuItem<int>(
-                              value: null,
-                              child: Text('كل الفروع',
-                                  style: TextStyle(fontSize: 12))),
-                          ...cp.branches.map((b) => DropdownMenuItem<int>(
-                              value: b['IDbranch'],
-                              child: Text(b['branchName'],
-                                  style: const TextStyle(fontSize: 12)))),
-                        ],
-                        onChanged: (v) {
-                          if (_selectedSessionId != null) {
-                            dp.setKpiBranchFilter(v, _selectedSessionId!);
-                          }
-                        },
-                        isDark: isDark,
-                      ),
-                    ),
-                  ],
-                ),
-          const SizedBox(height: 10),
-
-          // نوع الاشتراك
-          Row(
-            children: [
-              _buildTypeChip('الكل', Icons.apps_rounded, dp, isDark),
-              const SizedBox(width: 6),
-              _buildTypeChip('دراسة', Icons.menu_book_rounded, dp, isDark),
-              const SizedBox(width: 6),
-              _buildTypeChip('باص', Icons.directions_bus_rounded, dp, isDark),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStyledDropdown<T>({
-    required T? value,
-    required String hint,
-    required IconData icon,
-    required List<DropdownMenuItem<T>> items,
-    required Function(T?) onChanged,
-    required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF334155) : const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: isDark ? Colors.grey[700]! : Colors.grey[300]!),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          hint: Row(
-            children: [
-              Icon(icon, size: 14, color: _primary),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(hint,
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                    overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-          icon: Icon(Icons.keyboard_arrow_down, size: 18, color: Colors.grey[400]),
-          dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          style: TextStyle(
-              color: isDark ? Colors.white : Colors.black87, fontSize: 12),
-          items: items,
-          onChanged: onChanged,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTypeChip(String label, IconData icon, DebtProvider dp, bool isDark) {
-    final isSelected = dp.kpiSelectedType == label;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          if (_selectedSessionId != null) {
-            dp.setKpiTypeFilter(label, _selectedSessionId!);
-          }
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected ? _primary : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-                color: isSelected ? _primary : Colors.grey.withOpacity(0.3)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 14, color: isSelected ? Colors.white : Colors.grey),
-              const SizedBox(width: 3),
-              Flexible(
-                child: Text(label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: isSelected ? Colors.white : Colors.grey,
-                    ),
-                    overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════
-  //                   الملخص الرئيسي
-  // ═══════════════════════════════════════════════════════════
-  Widget _buildMainSummary(Map? data, bool isDark, double screenWidth) {
-    if (data == null) return const SizedBox();
-    double rate = _safe(data['collectionRate']);
-    double totalPaid = _safe(data['totalPaid']);
-    double totalRequired = _safe(data['totalRequired']);
-    double remaining = _safe(data['remaining']);
-
-    String rateLabel = rate > 80
-        ? 'أداء ممتاز 🚀'
-        : rate > 50
-            ? 'أداء متوسط ⚡'
-            : 'يحتاج متابعة 🚨';
-
-    double circleSize = screenWidth < 360 ? 70 : 90;
-
-    return Container(
-      padding: EdgeInsets.all(screenWidth < 360 ? 14 : 20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-              color: _primary.withOpacity(0.3),
-              blurRadius: 20,
-              offset: const Offset(0, 8)),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              // النسبة الدائرية
-              SizedBox(
-                height: circleSize,
-                width: circleSize,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    SizedBox(
-                      height: circleSize - 10,
-                      width: circleSize - 10,
-                      child: CircularProgressIndicator(
-                        value: 1,
-                        strokeWidth: 8,
-                        color: Colors.white.withOpacity(0.15),
-                      ),
-                    ),
-                    SizedBox(
-                      height: circleSize - 10,
-                      width: circleSize - 10,
-                      child: CircularProgressIndicator(
-                        value: (rate / 100).clamp(0.0, 1.0),
-                        strokeWidth: 8,
-                        color: Colors.white,
-                        strokeCap: StrokeCap.round,
-                      ),
-                    ),
-                    Text('${rate.toStringAsFixed(0)}%',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: screenWidth < 360 ? 16 : 20,
-                            fontWeight: FontWeight.bold)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              // التفاصيل
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('نسبة التحصيل الإجمالية',
-                        style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: screenWidth < 360 ? 11 : 13)),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(rateLabel,
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: screenWidth < 360 ? 10 : 12,
-                              fontWeight: FontWeight.w600)),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildSummaryRow('المطلوب', _formatCurrency(totalRequired),
-                        Colors.white70, screenWidth),
-                    _buildSummaryRow(
-                        'المحصّل', _formatCurrency(totalPaid), _green, screenWidth),
-                    _buildSummaryRow(
-                        'المتبقي', _formatCurrency(remaining), _orange, screenWidth),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: (rate / 100).clamp(0.0, 1.0),
-              minHeight: 6,
-              backgroundColor: Colors.white.withOpacity(0.15),
-              valueColor: const AlwaysStoppedAnimation(Colors.white),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryRow(
-      String label, String value, Color valueColor, double screenWidth) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: TextStyle(
-                  color: Colors.white60,
-                  fontSize: screenWidth < 360 ? 10 : 12)),
-          Flexible(
-            child: Text('$value ج.م',
-                style: TextStyle(
-                    color: valueColor,
-                    fontSize: screenWidth < 360 ? 11 : 13,
-                    fontWeight: FontWeight.bold),
-                overflow: TextOverflow.ellipsis),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════
-  //                   الكروت الإحصائية
-  // ═══════════════════════════════════════════════════════════
-  Widget _buildStatsGrid(
-      Map? data, bool isDark, Color cardColor, Color textColor, double screenWidth) {
-    if (data == null) return const SizedBox();
-
-    final stats = [
-      {'title': 'إجمالي الطلاب', 'value': '${data['totalChildren']}', 'icon': Icons.people_rounded, 'color': _blue},
-      {'title': 'مسددين بالكامل', 'value': '${data['paidFullCount']}', 'icon': Icons.check_circle_rounded, 'color': _green},
-      {'title': 'أقساط متأخرة', 'value': '${data['overdueInstallments']}', 'icon': Icons.warning_rounded, 'color': _red},
-      {'title': 'سداد جزئي', 'value': '${data['partialPayCount']}', 'icon': Icons.hourglass_bottom_rounded, 'color': _orange},
-      {'title': 'متوسط التأخير', 'value': '${data['avgDaysLate']} يوم', 'icon': Icons.timer_rounded, 'color': Colors.purple},
-      {'title': 'أقساط قادمة', 'value': '${data['upcomingInstallments']}', 'icon': Icons.event_rounded, 'color': Colors.teal},
-    ];
-
-    int crossAxisCount = screenWidth < 360 ? 2 : 3;
-    double childAspectRatio = screenWidth < 360 ? 1.3 : 1.2;
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: childAspectRatio,
-      ),
-      itemCount: stats.length,
-      itemBuilder: (context, index) {
-        final stat = stats[index];
-        return Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: cardColor,
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2)),
-            ],
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: (stat['color'] as Color).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(stat['icon'] as IconData,
-                    color: stat['color'] as Color, size: 18),
-              ),
-              const SizedBox(height: 6),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(stat['value'] as String,
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : Colors.black87)),
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(stat['title'] as String,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 10, color: Colors.grey[500])),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════
-  //                مقارنة الاشتراكات
-  // ═══════════════════════════════════════════════════════════
-Widget _buildTypesComparison(
-    List typesData, List? branchesData, bool isDark, Color cardColor, 
-    Color textColor, double screenWidth) {
-  return Container(
-    padding: EdgeInsets.all(screenWidth < 360 ? 12 : 16),
-    decoration: BoxDecoration(
-      color: cardColor,
-      borderRadius: BorderRadius.circular(16),
-      boxShadow: [
-        BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2)),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // العنوان
-        Row(
-          children: [
-            const Icon(Icons.compare_arrows_rounded,
-                color: _primary, size: 18),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text('مقارنة الاشتراكات',
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: textColor),
-                  overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
-        const Divider(height: 20),
-
-        // الكارتين الرئيسيين (دراسة vs باص)
-        Row(
-          children: typesData.map((t) {
-            double rate = _safe(t['collectionRate']);
-            bool isStudy = t['Kind_subscrip'].toString().contains('الدراسة');
-            double required = _safe(t['totalRequired']);
-            double paid = _safe(t['totalPaid']);
-
-            return Expanded(
-              child: Container(
-                margin: EdgeInsets.only(
-                    left: isStudy ? 0 : 4, right: isStudy ? 4 : 0),
-                padding: EdgeInsets.all(screenWidth < 360 ? 10 : 14),
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF334155)
-                      : const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                        isStudy
-                            ? Icons.menu_book_rounded
-                            : Icons.directions_bus_rounded,
-                        color: isStudy ? _blue : _orange,
-                        size: screenWidth < 360 ? 22 : 26),
-                    const SizedBox(height: 6),
-                    FittedBox(
-                      child: Text(isStudy ? 'الدراسة' : 'الباص',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: textColor,
-                              fontSize: 12)),
-                    ),
-                    const SizedBox(height: 6),
-                    FittedBox(
-                      child: Text('${rate.toStringAsFixed(1)}%',
-                          style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: rate > 70 ? _green : _orange)),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      child: Text('${t['totalChildren']} طالب',
-                          style: TextStyle(
-                              fontSize: 10, color: Colors.grey[500])),
-                    ),
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: (rate / 100).clamp(0.0, 1.0),
-                        minHeight: 5,
-                        backgroundColor: Colors.grey.withOpacity(0.2),
-                        valueColor: AlwaysStoppedAnimation(
-                            rate > 70 ? _green : _orange),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    // تفاصيل المبالغ
-                    _buildMiniRow('المطلوب', _formatCurrency(required),
-                        textColor, screenWidth),
-                    _buildMiniRow('المحصل', _formatCurrency(paid),
-                        _green, screenWidth),
-                    _buildMiniRow(
-                        'المتبقي',
-                        _formatCurrency(required - paid),
-                        _red,
-                        screenWidth),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-
-        // جدول تفصيل الفروع
-        if (branchesData != null && branchesData.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: isDark
-                  ? const Color(0xFF334155)
-                  : const Color(0xFFF0F9FF),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.account_tree_rounded,
-                        size: 16, color: _primary),
-                    const SizedBox(width: 6),
-                    Text('تفصيل الفروع',
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: textColor)),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                // رأس الجدول
-                Container(
+      backgroundColor: bg,
+      appBar: AppBar(
+        backgroundColor: _navy,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: const Text('مؤشرات أداء المديونيات',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: Center(
+              child: PopupMenuButton<int>(
+                tooltip: 'العام المالي',
+                onSelected: (v) {
+                  setState(() {
+                    _selectedSessionId = v;
+                    _selectedMonth = -1;
+                  });
+                  _loadData();
+                },
+                itemBuilder: (_) => cp.sessions
+                    .map((s) => PopupMenuItem<int>(
+                          value: s['IDSession'] as int,
+                          child: Text(s['Sessions']?.toString() ?? ''),
+                        ))
+                    .toList(),
+                child: Container(
                   padding:
-                      const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: _primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(8),
+                    color: Colors.white.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                          flex: 3,
-                          child: Text('الفرع',
-                              style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: textColor))),
-                      Expanded(
-                          flex: 2,
-                          child: Text('📚 دراسة',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: textColor))),
-                      Expanded(
-                          flex: 2,
-                          child: Text('🚌 باص',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: textColor))),
+                      Text(sessionName,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700)),
+                      const Icon(Icons.arrow_drop_down_rounded,
+                          color: Colors.white, size: 18),
                     ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                // صفوف الفروع
-                ...branchesData.map((branch) {
-                  double studyRate = _safe(branch['studyRate']);
-                  double busRate = _safe(branch['busRate']);
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _loadData,
+        child: CustomScrollView(
+          slivers: [
+            // ═══════════ الفلاتر اللاصقة ═══════════
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _FiltersDelegate(
+                height: 104,
+                bg: bg,
+                child: _buildFilters(cp, dp, surface, muted, text, sub, border),
+              ),
+            ),
 
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 8, horizontal: 6),
-                    margin: const EdgeInsets.only(bottom: 2),
-                    decoration: BoxDecoration(
-                      border: Border(
-                          bottom: BorderSide(
-                              color: Colors.grey.withOpacity(0.1))),
+            // ═══════════ المحتوى ═══════════
+            if (dp.isAdvancedKpiLoading)
+              const SliverFillRemaining(
+                child: Center(child: CircularProgressIndicator(color: _navy)),
+              )
+            else if (data == null)
+              SliverFillRemaining(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.analytics_outlined, size: 64, color: sub),
+                      const SizedBox(height: 16),
+                      Text('اختر العام المالي لعرض المؤشرات',
+                          style: TextStyle(color: sub, fontSize: 16)),
+                    ],
+                  ),
+                ),
+              )
+            else ...[
+              SliverToBoxAdapter(
+                  child: _buildHero(data, isDark)),
+              if (_safe(data['general']?['overdueInstallments']) > 0)
+                SliverToBoxAdapter(child: _buildAttention(data, isDark)),
+              SliverToBoxAdapter(
+                  child: _buildKpiGrid(data, surface, text, sub, isDark)),
+              SliverToBoxAdapter(
+                  child: _buildTypes(data, surface, text, sub, isDark)),
+              SliverToBoxAdapter(
+                  child: _buildBranches(data, surface, muted, text, sub)),
+              SliverToBoxAdapter(
+                  child: _buildMonthly(data, surface, muted, text, sub, isDark)),
+              if (dp.advancedInsights.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                    child: Text('التوصيات والتحليلات',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: text)),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                    child: _buildInsights(dp.advancedInsights, isDark)),
+              ],
+              if ((data['topDebtors'] as List?)?.isNotEmpty ?? false)
+                SliverToBoxAdapter(
+                  child: _buildDebtors(data, surface, muted, text, sub),
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ═══════════════════════ الفلاتر ═══════════════════════
+  Widget _buildFilters(ChildrenProvider cp, DebtProvider dp, Color surface,
+      Color muted, Color text, Color sub, Color border) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      child: Column(
+        children: [
+          // زر مقسّم: الكل / دراسة / باص
+          Container(
+            decoration: BoxDecoration(
+              color: muted,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            padding: const EdgeInsets.all(3),
+            child: Row(
+              children: ['الكل', 'دراسة', 'باص'].map((label) {
+                final selected = dp.kpiSelectedType == label;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      if (_selectedSessionId != null) {
+                        dp.setKpiTypeFilter(label, _selectedSessionId!);
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      decoration: BoxDecoration(
+                        color: selected ? _navy : Colors.transparent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(label,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: selected ? Colors.white : sub)),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            branch['branchName'] ?? '',
-                            style: TextStyle(
-                                fontSize: 10,
-                                color: textColor,
-                                fontWeight: FontWeight.w500),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Expanded(
-                          flex: 2,
-                          child: Column(
-                            children: [
-                              Text('${studyRate.toStringAsFixed(0)}%',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: studyRate > 70
-                                          ? _green
-                                          : studyRate > 50
-                                              ? _orange
-                                              : _red)),
-                              const SizedBox(height: 3),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: (studyRate / 100).clamp(0.0, 1.0),
-                                  minHeight: 4,
-                                  backgroundColor:
-                                      Colors.grey.withOpacity(0.15),
-                                  valueColor: AlwaysStoppedAnimation(
-                                      studyRate > 70
-                                          ? _green
-                                          : studyRate > 50
-                                              ? _orange
-                                              : _red),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: Column(
-                            children: [
-                              Text('${busRate.toStringAsFixed(0)}%',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: busRate > 70
-                                          ? _green
-                                          : busRate > 50
-                                              ? _orange
-                                              : _red)),
-                              const SizedBox(height: 3),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: (busRate / 100).clamp(0.0, 1.0),
-                                  minHeight: 4,
-                                  backgroundColor:
-                                      Colors.grey.withOpacity(0.15),
-                                  valueColor: AlwaysStoppedAnimation(
-                                      busRate > 70
-                                          ? _green
-                                          : busRate > 50
-                                              ? _orange
-                                              : _red),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-                // تحليل نصي
-                const SizedBox(height: 8),
-                _buildBranchTypeInsight(branchesData, textColor),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          // شرائح الفروع
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                _branchChip(null, 'كل الفروع', dp, surface, text, sub, border),
+                ...cp.branches.map((b) => _branchChip(b['IDbranch'] as int?,
+                    b['branchName']?.toString() ?? '', dp, surface, text, sub,
+                    border)),
               ],
             ),
           ),
         ],
-      ],
-    ),
-  );
-}
-
-// صف صغير للمبالغ
-Widget _buildMiniRow(
-    String label, String value, Color valueColor, double screenWidth) {
-  return Padding(
-    padding: const EdgeInsets.only(bottom: 2),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label,
-            style: TextStyle(fontSize: screenWidth < 360 ? 8 : 9,
-                color: Colors.grey[500])),
-        Flexible(
-          child: Text('$value ج.م',
-              style: TextStyle(
-                  fontSize: screenWidth < 360 ? 9 : 10,
-                  fontWeight: FontWeight.bold,
-                  color: valueColor),
-              overflow: TextOverflow.ellipsis),
-        ),
-      ],
-    ),
-  );
-}
-
-// تحليل نصي للفروع حسب النوع
-Widget _buildBranchTypeInsight(List data, Color textColor) {
-  if (data.isEmpty) return const SizedBox();
-
-  // أفضل فرع في الدراسة
-  var bestStudy = data.reduce((a, b) =>
-      _safe(a['studyRate']) > _safe(b['studyRate']) ? a : b);
-  // أفضل فرع في الباص
-  var bestBus = data.reduce((a, b) =>
-      _safe(a['busRate']) > _safe(b['busRate']) ? a : b);
-
-  return Container(
-    padding: const EdgeInsets.all(8),
-    decoration: BoxDecoration(
-      color: _blue.withOpacity(0.05),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('📊', style: TextStyle(fontSize: 14)),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            'أفضل فرع في الدراسة: "${bestStudy['branchName']}" بنسبة ${_safe(bestStudy['studyRate']).toStringAsFixed(0)}% | '
-            'أفضل فرع في الباص: "${bestBus['branchName']}" بنسبة ${_safe(bestBus['busRate']).toStringAsFixed(0)}%',
-            style: TextStyle(fontSize: 10, color: textColor, height: 1.5),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-  // ═══════════════════════════════════════════════════════════
-  //                    أداء الفروع
-  // ═══════════════════════════════════════════════════════════
-  Widget _buildBranchesSection(
-      List data, bool isDark, Color cardColor, Color textColor) {
-    data.sort((a, b) =>
-        _safe(b['collectionRate']).compareTo(_safe(a['collectionRate'])));
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2)),
-        ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    );
+  }
+
+  Widget _branchChip(int? id, String label, DebtProvider dp, Color surface,
+      Color text, Color sub, Color border) {
+    final selected = dp.kpiSelectedBranchId == id;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: GestureDetector(
+        onTap: () {
+          if (_selectedSessionId != null) {
+            dp.setKpiBranchFilter(id, _selectedSessionId!);
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFFD8E4F7) : surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+                color: selected ? _navy : border, width: selected ? 1.5 : 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.store_rounded, color: _primary, size: 18),
-              const SizedBox(width: 6),
-              Text('أداء الفروع',
+              Text(label,
                   style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: textColor)),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? _navy : sub)),
+              if (selected) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.check_rounded, size: 14, color: _navy),
+              ],
             ],
           ),
-          const Divider(height: 20),
-          ...data.asMap().entries.map((entry) {
-            final i = entry.key;
-            final b = entry.value;
-            double rate = _safe(b['collectionRate']);
-            Color barColor = rate > 80 ? _green : rate > 50 ? _orange : _red;
+        ),
+      ),
+    );
+  }
 
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(
-                      color: i == 0
-                          ? Colors.amber
-                          : i == 1
-                              ? Colors.grey[400]
-                              : i == 2
-                                  ? Colors.brown[300]
-                                  : Colors.grey[300],
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Text('${i + 1}',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Text(b['branchName'] ?? '',
-                                  style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: textColor,
-                                      fontSize: 12),
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            Text('${rate.toStringAsFixed(1)}%',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: barColor,
-                                    fontSize: 13)),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: LinearProgressIndicator(
-                            value: (rate / 100).clamp(0.0, 1.0),
-                            minHeight: 6,
-                            backgroundColor: barColor.withOpacity(0.15),
-                            valueColor: AlwaysStoppedAnimation(barColor),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                  '${b['totalChildren']} طالب | ${b['overdueChildren'] ?? 0} متأخر',
-                                  style: TextStyle(
-                                      fontSize: 9, color: Colors.grey[500]),
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            Flexible(
-                              child: Text(
-                                  'متبقي: ${_formatCurrency(b['remaining'])}',
-                                  style: TextStyle(
-                                      fontSize: 9, color: Colors.grey[500]),
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+  // ═══════════════════════ بطاقة نسبة التحصيل ═══════════════════════
+  Widget _buildHero(Map<String, dynamic> data, bool isDark) {
+    final g = data['general'] as Map<String, dynamic>? ?? {};
+    final rate = _safe(g['collectionRate']);
+    final String status;
+    final Color chipBg;
+    final Color chipFg;
+    if (rate >= 85) {
+      status = 'أداء ممتاز';
+      chipBg = _greenBright.withOpacity(0.22);
+      chipFg = const Color(0xFF6FE3AE);
+    } else if (rate >= 65) {
+      status = 'أداء جيد';
+      chipBg = _greenBright.withOpacity(0.22);
+      chipFg = const Color(0xFF6FE3AE);
+    } else if (rate >= 45) {
+      status = 'يحتاج متابعة';
+      chipBg = _orange.withOpacity(0.25);
+      chipFg = const Color(0xFFF2B25C);
+    } else {
+      status = 'يحتاج تدخلًا';
+      chipBg = _red.withOpacity(0.28);
+      chipFg = const Color(0xFFFF9D9D);
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [_navy, _navy2, Color(0xFF2A4470)],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+        borderRadius: BorderRadius.circular(32),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('نسبة التحصيل الإجمالية',
+                  style: TextStyle(color: Color(0xFFA9BAD6), fontSize: 13)),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                decoration: BoxDecoration(
+                    color: chipBg, borderRadius: BorderRadius.circular(999)),
+                child: Text(status,
+                    style: TextStyle(
+                        color: chipFg,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700)),
               ),
-            );
-          }),
-          // التحليل
-          Container(
-            padding: const EdgeInsets.all(10),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(_rateText(g['collectionRate']),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 64,
+                      fontWeight: FontWeight.w800,
+                      height: 1.05)),
+              const Text('%',
+                  style: TextStyle(
+                      color: _gold, fontSize: 30, fontWeight: FontWeight.w800)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: Container(
+              height: 10,
+              color: Colors.white.withOpacity(0.14),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FractionallySizedBox(
+                  widthFactor: _rate(g['collectionRate']) / 100,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(colors: [_gold, _greenBright]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _heroFigure('المطلوب', g['totalRequired'], Colors.white),
+              _heroDivider(),
+              _heroFigure('المحصّل', g['totalPaid'], const Color(0xFF6FE3AE)),
+              _heroDivider(),
+              _heroFigure('المتبقي', g['remaining'], const Color(0xFFF2B25C)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text('الأرقام بالجنيه المصري — كاملة بلا اختصار',
+              style: TextStyle(color: Color(0xFF8498BC), fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroFigure(String label, dynamic value, Color color) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(label,
+              style: const TextStyle(color: Color(0xFFA9BAD6), fontSize: 11)),
+          const SizedBox(height: 3),
+          Text(_formatFull(value),
+              style: TextStyle(
+                  color: color, fontSize: 15, fontWeight: FontWeight.w800)),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroDivider() => Container(
+      width: 1, height: 34, color: Colors.white.withOpacity(0.15));
+
+  // ═══════════════════════ شريط الانتباه ═══════════════════════
+  Widget _buildAttention(Map<String, dynamic> data, bool isDark) {
+    final g = data['general'] as Map<String, dynamic>? ?? {};
+    final overdue = _safe(g['overdueInstallments']).toStringAsFixed(0);
+    final avg = _safe(g['avgDaysLate']).toStringAsFixed(0);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: GestureDetector(
+        onTap: () {
+          final ctx = _debtorsKey.currentContext;
+          if (ctx != null) {
+            Scrollable.ensureVisible(ctx,
+                duration: const Duration(milliseconds: 500),
+                curve: Curves.easeInOut,
+                alignment: 0.05);
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF3A2C14) : const Color(0xFFFDEBD3),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _orange,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(Icons.warning_amber_rounded,
+                    color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(
+                        text: '$overdue أقساط متأخرة',
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    TextSpan(text: ' • متوسط التأخير $avg يومًا'),
+                  ]),
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? Colors.white : _navy,
+                      height: 1.5),
+                ),
+              ),
+              const Text('عرض',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w800, color: _orange)),
+              const Icon(Icons.chevron_left_rounded, color: _orange, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ═══════════════════════ بطاقات المؤشرات ═══════════════════════
+  Widget _buildKpiGrid(Map<String, dynamic> data, Color surface, Color text,
+      Color sub, bool isDark) {
+    final g = data['general'] as Map<String, dynamic>? ?? {};
+    final items = <(String, dynamic, IconData, Color, Color)>[
+      (
+        'إجمالي الطلاب',
+        g['totalChildren'],
+        Icons.groups_rounded,
+        _blue,
+        isDark ? const Color(0xFF22355C) : const Color(0xFFEAF0FB),
+      ),
+      (
+        'مسددين بالكامل',
+        g['paidFullCount'],
+        Icons.check_circle_rounded,
+        _green,
+        isDark ? const Color(0xFF14382A) : const Color(0xFFE4F6EE),
+      ),
+      (
+        'سداد جزئي',
+        g['partialPayCount'],
+        Icons.pie_chart_rounded,
+        _orange,
+        isDark ? const Color(0xFF3A2C14) : const Color(0xFFFDEBD3),
+      ),
+      (
+        'أقساط قادمة',
+        g['upcomingInstallments'],
+        Icons.schedule_rounded,
+        _blue,
+        isDark ? const Color(0xFF22355C) : const Color(0xFFEAF0FB),
+      ),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: GridView.count(
+        crossAxisCount: 2,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.62,
+        children: items.map((it) {
+          return Container(
+            padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
-              color: isDark
-                  ? const Color(0xFF334155)
-                  : const Color(0xFFF0F9FF),
-              borderRadius: BorderRadius.circular(10),
+              color: it.$5,
+              borderRadius: BorderRadius.circular(24),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('💡', style: TextStyle(fontSize: 16)),
-                const SizedBox(width: 6),
                 Expanded(
-                  child: Text(
-                    _getBranchInsight(data),
-                    style: TextStyle(
-                        fontSize: 11, color: textColor, height: 1.5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_formatFull(it.$2),
+                          style: TextStyle(
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                              color: it.$4)),
+                      const SizedBox(height: 2),
+                      Text(it.$1, style: TextStyle(fontSize: 12, color: sub)),
+                    ],
                   ),
                 ),
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: it.$4.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(it.$3, size: 17, color: it.$4),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  // ═══════════════════════ مقارنة الاشتراكات ═══════════════════════
+  Widget _buildTypes(Map<String, dynamic> data, Color surface, Color text,
+      Color sub, bool isDark) {
+    final types = (data['types'] as List?) ?? [];
+    Map<String, dynamic>? study;
+    Map<String, dynamic>? bus;
+    for (final t in types) {
+      final kind = t['Kind_subscrip']?.toString() ?? '';
+      if (kind.contains('الدراسة')) {
+        study = t as Map<String, dynamic>;
+      } else if (kind.contains('الباص') || kind.contains('باص')) {
+        bus = t as Map<String, dynamic>;
+      }
+    }
+    final cards = <Widget>[];
+    if (study != null) {
+      cards.add(_typeCard('الدراسة', study, isDark));
+    }
+    if (bus != null) {
+      cards.add(_typeCard('الباص', bus, isDark));
+    }
+    if (cards.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+          color: surface, borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('مقارنة الاشتراكات',
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: text)),
+          const SizedBox(height: 13),
+          if (cards.length == 2)
+            Row(children: [
+              Expanded(child: cards[0]),
+              const SizedBox(width: 10),
+              Expanded(child: cards[1]),
+            ])
+          else
+            cards[0],
+        ],
+      ),
+    );
+  }
+
+  Widget _typeCard(String name, Map<String, dynamic> t, bool isDark) {
+    final rate = _safe(t['collectionRate']);
+    final color = _rateColor(rate);
+    final remaining = _safe(t['totalRequired']) - _safe(t['totalPaid']);
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: color.withOpacity(isDark ? 0.14 : 0.07),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(name,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700)),
+              Text('${_rateText(rate)}%',
+                  style: TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w800, color: color)),
+            ],
+          ),
+          const SizedBox(height: 9),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: _rate(rate) / 100,
+              minHeight: 8,
+              backgroundColor: color.withOpacity(0.15),
+              valueColor: AlwaysStoppedAnimation(color),
+            ),
+          ),
+          const SizedBox(height: 9),
+          Text('محصّل ${_formatFull(t['totalPaid'])}',
+              style: const TextStyle(fontSize: 11, color: Color(0xFF5A6B8A))),
+          const SizedBox(height: 2),
+          Text.rich(TextSpan(children: [
+            const TextSpan(
+                text: 'متبقي ',
+                style: TextStyle(fontSize: 11, color: Color(0xFF5A6B8A))),
+            TextSpan(
+                text: _formatFull(remaining),
+                style: const TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w700, color: _orange)),
+          ])),
+        ],
+      ),
+    );
+  }
+
+  // ═══════════════════════ أداء الفروع ═══════════════════════
+  Widget _buildBranches(Map<String, dynamic> data, Color surface, Color muted,
+      Color text, Color sub) {
+    final branches = [...((data['branches'] as List?) ?? [])];
+    branches.sort(
+        (a, b) => _safe(b['collectionRate']).compareTo(_safe(a['collectionRate'])));
+    if (branches.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+          color: surface, borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('أداء الفروع',
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: text)),
+          const SizedBox(height: 6),
+          ...branches.asMap().entries.map((e) {
+            final b = e.value as Map<String, dynamic>;
+            final rate = _safe(b['collectionRate']);
+            final color = _rateColor(rate);
+            final parts = <String>[
+              if (b['studyRate'] != null)
+                'دراسة ${_rateText(b['studyRate'])}%',
+              if (b['busRate'] != null) 'باص ${_rateText(b['busRate'])}%',
+              'متبقي ${_formatFull(b['remaining'])}',
+              _safe(b['overdueChildren']) > 0
+                  ? '${_formatFull(b['overdueChildren'])} متأخر'
+                  : 'لا متأخرين',
+            ];
+            return Padding(
+              padding: EdgeInsets.only(top: e.key == 0 ? 8 : 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: e.key == 0 ? _navy : muted,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Text('${e.key + 1}',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13,
+                              color: e.key == 0 ? _gold : sub)),
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(b['branchName']?.toString() ?? '',
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700)),
+                            Text('${_rateText(rate)}%',
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                    color: color)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: _rate(rate) / 100,
+                            minHeight: 8,
+                            backgroundColor: muted,
+                            valueColor: AlwaysStoppedAnimation(color),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(parts.join(' • '),
+                            style: TextStyle(fontSize: 11, color: sub)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  // ═══════════════════════ التحصيل الشهري ═══════════════════════
+  Widget _buildMonthly(Map<String, dynamic> data, Color surface, Color muted,
+      Color text, Color sub, bool isDark) {
+    final rows = (data['monthly'] as List?) ?? [];
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    double maxAmount = 0;
+    int maxIdx = 0;
+    for (int i = 0; i < rows.length; i++) {
+      final a = _safe(rows[i]['totalAmount']);
+      if (a > maxAmount) {
+        maxAmount = a;
+        maxIdx = i;
+      }
+    }
+    final sel = (_selectedMonth >= 0 && _selectedMonth < rows.length)
+        ? _selectedMonth
+        : maxIdx;
+    final selRow = rows[sel] as Map<String, dynamic>;
+    final selMonth = _safe(selRow['payMonth']).toInt();
+    final selName =
+        (selMonth >= 1 && selMonth <= 12) ? _monthNames[selMonth - 1] : 'شهر';
+    final selYear = selRow['payYear']?.toString() ?? '';
+    final barColor = isDark ? const Color(0xFF3D5A8A) : const Color(0xFFB9CBE8);
+    final selColor = isDark ? _gold : _navy;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+          color: surface, borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('التحصيل الشهري',
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: text)),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 185,
+            child: BarChart(
+              BarChartData(
+                alignment: BarChartAlignment.spaceAround,
+                maxY: maxAmount * 1.15,
+                barTouchData: BarTouchData(
+                  enabled: true,
+                  handleBuiltInTouches: false,
+                  touchTooltipData: BarTouchTooltipData(
+                    getTooltipItem: (_, __, ___, ____) => null,
+                  ),
+                  touchCallback: (event, response) {
+                    final idx = response?.spot?.touchedBarGroupIndex;
+                    if (idx != null && idx >= 0) {
+                      setState(() => _selectedMonth = idx);
+                    }
+                  },
+                ),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
+                  rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false)),
+                  bottomTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 28,
+                      getTitlesWidget: (value, meta) {
+                        final i = value.toInt();
+                        if (i < 0 || i >= rows.length) {
+                          return const SizedBox.shrink();
+                        }
+                        final show = rows.length <= 10 ||
+                            i % 2 == 0 ||
+                            i == sel;
+                        if (!show) return const SizedBox.shrink();
+                        final m = _safe(rows[i]['payMonth']).toInt();
+                        final name =
+                            (m >= 1 && m <= 12) ? _monthNames[m - 1] : '';
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(name,
+                              style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: i == sel
+                                      ? FontWeight.w800
+                                      : FontWeight.normal,
+                                  color: i == sel ? text : sub)),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                gridData: const FlGridData(show: false),
+                borderData: FlBorderData(show: false),
+                barGroups: rows.asMap().entries.map((e) {
+                  return BarChartGroupData(
+                    x: e.key,
+                    barRods: [
+                      BarChartRodData(
+                        toY: _safe(e.value['totalAmount']),
+                        width: rows.length > 12 ? 10 : 16,
+                        color: e.key == sel ? selColor : barColor,
+                        borderRadius: const BorderRadius.only(
+                          topLeft: Radius.circular(5),
+                          topRight: Radius.circular(5),
+                        ),
+                      ),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+                color: muted, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('$selName $selYear',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w800)),
+                Text(
+                    'محصّل ${_formatFull(selRow['totalAmount'])} • ${_formatFull(selRow['childrenCount'])} طالب',
+                    style: TextStyle(fontSize: 12, color: sub)),
               ],
             ),
           ),
@@ -1112,493 +967,209 @@ Widget _buildBranchTypeInsight(List data, Color textColor) {
     );
   }
 
-  String _getBranchInsight(List data) {
-    if (data.isEmpty) return '';
-    final best = data.first;
-    final worst = data.last;
-    return 'فرع "${best['branchName']}" يحقق أعلى نسبة تحصيل بـ ${_safe(best['collectionRate']).toStringAsFixed(1)}%. '
-        '${data.length > 1 ? 'فرع "${worst['branchName']}" يحتاج متابعة بنسبة ${_safe(worst['collectionRate']).toStringAsFixed(1)}%.' : ''}';
-  }
-
-  // ═══════════════════════════════════════════════════════════
-  //                  التحصيل الشهري
-  // ═══════════════════════════════════════════════════════════
-Widget _buildMonthlyChart(
-    List data, bool isDark, Color cardColor, Color textColor,
-    double screenWidth) {
-  final months = [
-    '', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-  ];
-
-  double maxAmount = 0;
-  String maxMonth = '';
-  double totalAll = 0;
-
-  for (var m in data) {
-    double amt = _safe(m['totalAmount']);
-    totalAll += amt;
-    if (amt > maxAmount) {
-      maxAmount = amt;
-      maxMonth = months[m['payMonth'] ?? 0];
+  // ═══════════════════════ التوصيات ═══════════════════════
+  Widget _buildInsights(List<Map<String, dynamic>> insights, bool isDark) {
+    (Color, Color, IconData) styleFor(String type) {
+      switch (type) {
+        case 'success':
+          return (
+            isDark ? const Color(0xFF14382A) : const Color(0xFFE4F6EE),
+            _green,
+            Icons.check_circle_rounded,
+          );
+        case 'warning':
+          return (
+            isDark ? const Color(0xFF3A2C14) : const Color(0xFFFDEBD3),
+            _orange,
+            Icons.warning_amber_rounded,
+          );
+        case 'danger':
+          return (
+            isDark ? const Color(0xFF3D1D1D) : const Color(0xFFFBE7E7),
+            _red,
+            Icons.priority_high_rounded,
+          );
+        default:
+          return (
+            isDark ? const Color(0xFF22355C) : const Color(0xFFEAF0FB),
+            _blue,
+            Icons.info_rounded,
+          );
+      }
     }
+
+    return SizedBox(
+      height: 148,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: insights.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (_, i) {
+          final ins = insights[i];
+          final (bg, color, icon) = styleFor(ins['type']?.toString() ?? 'info');
+          return Container(
+            width: MediaQuery.of(context).size.width * 0.76,
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+                color: bg, borderRadius: BorderRadius.circular(24)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(icon, size: 17, color: color),
+                ),
+                const SizedBox(height: 9),
+                Text(ins['title']?.toString() ?? '',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                Expanded(
+                  child: Text(ins['text']?.toString() ?? '',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 12,
+                          height: 1.6,
+                          color: isDark
+                              ? const Color(0xFFC7D2E6)
+                              : const Color(0xFF41605A))),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
-  return Container(
-    padding: EdgeInsets.all(screenWidth < 360 ? 12 : 16),
-    decoration: BoxDecoration(
-      color: cardColor,
-      borderRadius: BorderRadius.circular(16),
-      boxShadow: [
-        BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2)),
-      ],
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // العنوان
-        Row(
-          children: [
-            const Icon(Icons.trending_up_rounded, color: _green, size: 18),
-            const SizedBox(width: 6),
-            Text('التحصيل الشهري',
-                style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: textColor)),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+  // ═══════════════════════ أكثر المتأخرين ═══════════════════════
+  Widget _buildDebtors(Map<String, dynamic> data, Color surface, Color muted,
+      Color text, Color sub) {
+    final debtors = (data['topDebtors'] as List?) ?? [];
+    return Container(
+      key: _debtorsKey,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+          color: surface, borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('أكثر المتأخرين',
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: text)),
+          const SizedBox(height: 6),
+          ...debtors.asMap().entries.map((e) {
+            final d = e.value as Map<String, dynamic>;
+            final name = d['FullNameArabic']?.toString() ?? '';
+            final required = _safe(d['totalRequired']);
+            final paid = _safe(d['totalPaid']);
+            final remaining = required - paid;
+            final paidPct =
+                required > 0 ? (paid / required * 100).clamp(0, 100) : 0.0;
+            final days = _safe(d['daysLate']);
+            final (riskLabel, riskColor) = days > 60
+                ? ('حرج', _red)
+                : days > 30
+                    ? ('متوسط', _orange)
+                    : ('منخفض', const Color(0xFFB98A1C));
+            final kind =
+                (d['Kind_subscrip']?.toString() ?? '').contains('الدراسة')
+                    ? 'دراسة'
+                    : 'باص';
+            return Container(
+              padding: EdgeInsets.only(
+                  top: e.key == 0 ? 8 : 12,
+                  bottom: e.key == debtors.length - 1 ? 2 : 12),
               decoration: BoxDecoration(
-                color: _green.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(10),
+                border: e.key == debtors.length - 1
+                    ? null
+                    : Border(bottom: BorderSide(color: muted)),
               ),
-              child: Text('إجمالي: ${_formatCurrency(totalAll)}',
-                  style: const TextStyle(
-                      color: _green,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
-        const Divider(height: 20),
-
-        // Bar Chart مع المبالغ فوق كل عمود
-        SizedBox(
-          height: 220,
-          child: BarChart(
-            BarChartData(
-              alignment: BarChartAlignment.spaceAround,
-              maxY: maxAmount * 1.25,
-              gridData: FlGridData(
-                show: true,
-                drawVerticalLine: false,
-                horizontalInterval: maxAmount > 0 ? maxAmount / 4 : 1,
-                getDrawingHorizontalLine: (value) => FlLine(
-                  color: Colors.grey.withOpacity(0.08),
-                  strokeWidth: 1,
-                ),
-              ),
-              titlesData: FlTitlesData(
-                leftTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false)),
-                rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false)),
-                topTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    getTitlesWidget: (val, meta) {
-                      int idx = val.toInt();
-                      if (idx >= 0 && idx < data.length) {
-                        double amount = _safe(data[idx]['totalAmount']);
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(
-                            _formatCurrency(amount),
-                            style: const TextStyle(
-                                fontSize: 8,
-                                fontWeight: FontWeight.bold,
-                                color: _green),
-                          ),
-                        );
-                      }
-                      return const Text('');
-                    },
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    getTitlesWidget: (val, meta) {
-                      int idx = val.toInt();
-                      if (idx >= 0 && idx < data.length) {
-                        int monthNum = data[idx]['payMonth'] ?? 0;
-                        String name =
-                            monthNum > 0 && monthNum <= 12
-                                ? months[monthNum]
-                                : '';
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            name.length > 3 ? name.substring(0, 3) : name,
-                            style: TextStyle(
-                                fontSize: 8, color: Colors.grey[500]),
-                          ),
-                        );
-                      }
-                      return const Text('');
-                    },
-                  ),
-                ),
-              ),
-              borderData: FlBorderData(show: false),
-              barGroups: data.asMap().entries.map((e) {
-                double amount = _safe(e.value['totalAmount']);
-                bool isMax = amount == maxAmount;
-
-                return BarChartGroupData(
-                  x: e.key,
-                  barRods: [
-                    BarChartRodData(
-                      toY: amount,
-                      width: screenWidth < 360 ? 14 : 20,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(6),
-                        topRight: Radius.circular(6),
-                      ),
-                      gradient: LinearGradient(
-                        colors: isMax
-                            ? [_green, const Color(0xFF059669)]
-                            : [_blue.withOpacity(0.7), _blue],
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                      ),
-                    ),
-                  ],
-                );
-              }).toList(),
-              barTouchData: BarTouchData(
-                touchTooltipData: BarTouchTooltipData(
-                  tooltipPadding: const EdgeInsets.all(8),
-                  tooltipMargin: 8,
-                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                    int idx = group.x.toInt();
-                    if (idx < data.length) {
-                      int monthNum = data[idx]['payMonth'] ?? 0;
-                      String month = months[monthNum];
-                      int children = data[idx]['childrenCount'] ?? 0;
-                      return BarTooltipItem(
-                        '$month\n${_formatCurrency(rod.toY)} ج.م\n$children طالب',
-                        const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold),
-                      );
-                    }
-                    return null;
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // جدول التفاصيل
-        Container(
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF334155)
-                : const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Column(
-            children: [
-              // رأس الجدول
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    vertical: 8, horizontal: 10),
-                decoration: BoxDecoration(
-                  color: _primary.withOpacity(0.1),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(10),
-                    topRight: Radius.circular(10),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                        flex: 3,
-                        child: Text('الشهر',
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: textColor))),
-                    Expanded(
-                        flex: 3,
-                        child: Text('المحصّل',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: textColor))),
-                    Expanded(
-                        flex: 2,
-                        child: Text('الطلاب',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: textColor))),
-                    Expanded(
-                        flex: 2,
-                        child: Text('النسبة',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: textColor))),
-                  ],
-                ),
-              ),
-              // صفوف البيانات
-              ...data.asMap().entries.map((entry) {
-                final m = entry.value;
-                int monthNum = m['payMonth'] ?? 0;
-                String monthName =
-                    monthNum > 0 && monthNum <= 12
-                        ? months[monthNum]
-                        : '-';
-                double amount = _safe(m['totalAmount']);
-                int children = m['childrenCount'] ?? 0;
-                double percent =
-                    totalAll > 0 ? (amount / totalAll) * 100 : 0;
-                bool isMax = amount == maxAmount;
-
-                return Container(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: 8, horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: isMax
-                        ? _green.withOpacity(0.05)
-                        : Colors.transparent,
-                    border: Border(
-                        bottom: BorderSide(
-                            color: Colors.grey.withOpacity(0.1))),
-                  ),
-                  child: Row(
+              child: Column(
+                children: [
+                  Row(
                     children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: riskColor.withOpacity(0.13),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Text(name.isNotEmpty ? name[0] : '؟',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                  color: riskColor)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
-                        flex: 3,
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (isMax)
-                              const Padding(
-                                padding: EdgeInsets.only(left: 4),
-                                child: Text('🏆',
-                                    style: TextStyle(fontSize: 12)),
-                              ),
-                            Flexible(
-                              child: Text(monthName,
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: textColor,
-                                      fontWeight: isMax
-                                          ? FontWeight.bold
-                                          : FontWeight.normal),
-                                  overflow: TextOverflow.ellipsis),
-                            ),
+                            Text(name,
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 2),
+                            Text(
+                                '${d['branchName'] ?? ''} • $kind',
+                                style: TextStyle(fontSize: 11, color: sub)),
                           ],
                         ),
                       ),
-                      Expanded(
-                        flex: 3,
-                        child: Text('${_formatCurrency(amount)} ج.م',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: isMax ? _green : textColor)),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text('$children',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey[500])),
-                      ),
-                      Expanded(
-                        flex: 2,
-                        child: Text('${percent.toStringAsFixed(0)}%',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: _primary)),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('${_formatFull(remaining)} ج.م',
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _red)),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: riskColor.withOpacity(0.13),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                                '${days.toStringAsFixed(0)} يوم — $riskLabel',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: riskColor)),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                );
-              }),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 10),
-        // التحليل النصي
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: isDark
-                ? const Color(0xFF334155)
-                : const Color(0xFFF0FDF4),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('📈', style: TextStyle(fontSize: 16)),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _getMonthlyInsight(data, months, maxMonth, maxAmount, totalAll),
-                  style: TextStyle(
-                      fontSize: 11, color: textColor, height: 1.5),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-// تحليل نصي للتحصيل الشهري
-String _getMonthlyInsight(
-    List data, List<String> months, String maxMonth,
-    double maxAmount, double totalAll) {
-  if (data.length < 2) {
-    return 'أعلى تحصيل كان في شهر $maxMonth بمبلغ ${_formatCurrency(maxAmount)} ج.م.';
-  }
-
-  // مقارنة آخر شهرين
-  double lastMonth = _safe(data.last['totalAmount']);
-  double prevMonth = _safe(data[data.length - 2]['totalAmount']);
-  String lastMonthName = months[data.last['payMonth'] ?? 0];
-  String prevMonthName = months[data[data.length - 2]['payMonth'] ?? 0];
-
-  String comparison = '';
-  if (prevMonth > 0) {
-    double changePercent =
-        ((lastMonth - prevMonth) / prevMonth) * 100;
-    if (changePercent > 0) {
-      comparison =
-          ' التحصيل في $lastMonthName ارتفع بنسبة ${changePercent.toStringAsFixed(0)}% مقارنة بـ $prevMonthName.';
-    } else if (changePercent < 0) {
-      comparison =
-          ' التحصيل في $lastMonthName انخفض بنسبة ${changePercent.abs().toStringAsFixed(0)}% مقارنة بـ $prevMonthName.';
-    }
-  }
-
-  return 'أعلى تحصيل كان في شهر $maxMonth بمبلغ ${_formatCurrency(maxAmount)} ج.م.$comparison';
-}
-
-  // ═══════════════════════════════════════════════════════════
-  //                   التوصيات الذكية
-  // ═══════════════════════════════════════════════════════════
-  Widget _buildInsightsSection(List<Map<String, dynamic>> insights,
-      bool isDark, Color cardColor, Color textColor) {
-    if (insights.isEmpty) return const SizedBox();
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.lightbulb_rounded,
-                  color: _orange, size: 18),
-              const SizedBox(width: 6),
-              Text('التوصيات والتحليلات',
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: textColor)),
-            ],
-          ),
-          const Divider(height: 20),
-          ...insights.map((insight) {
-            Color bgColor;
-            Color borderColor;
-            switch (insight['type']) {
-              case 'danger':
-                bgColor = _red.withOpacity(0.08);
-                borderColor = _red;
-                break;
-              case 'warning':
-                bgColor = _orange.withOpacity(0.08);
-                borderColor = _orange;
-                break;
-              case 'success':
-                bgColor = _green.withOpacity(0.08);
-                borderColor = _green;
-                break;
-              case 'info':
-              default:
-                bgColor = _blue.withOpacity(0.08);
-                borderColor = _blue;
-                break;
-            }
-
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: BorderRadius.circular(10),
-                border: Border(
-                    right: BorderSide(color: borderColor, width: 3)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(insight['icon'] ?? '💡',
-                      style: const TextStyle(fontSize: 18)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(insight['title'] ?? '',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: textColor,
-                                fontSize: 12)),
-                        const SizedBox(height: 3),
-                        Text(insight['text'] ?? '',
-                            style: TextStyle(
-                                color: textColor.withOpacity(0.8),
-                                fontSize: 11,
-                                height: 1.5)),
-                      ],
+                  const SizedBox(height: 9),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      value: paidPct / 100,
+                      minHeight: 6,
+                      backgroundColor: riskColor.withOpacity(0.13),
+                      valueColor: AlwaysStoppedAnimation(riskColor),
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                        'سدد ${paidPct.toStringAsFixed(0)}% من إجمالي مستحقاته',
+                        style: TextStyle(fontSize: 10, color: sub)),
                   ),
                 ],
               ),
@@ -1608,156 +1179,29 @@ String _getMonthlyInsight(
       ),
     );
   }
+}
 
-  // ═══════════════════════════════════════════════════════════
-  //                  أكثر المتأخرين
-  // ═══════════════════════════════════════════════════════════
-  Widget _buildTopDebtors(
-      List data, bool isDark, Color cardColor, Color textColor, double screenWidth) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withOpacity(0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.person_off_rounded, color: _red, size: 18),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text('أكثر المتأخرين',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: textColor)),
-              ),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: _red.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text('${data.length} طالب',
-                    style: const TextStyle(
-                        color: _red,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold)),
-              ),
-            ],
-          ),
-          const Divider(height: 20),
-          ...data.asMap().entries.map((entry) {
-            final i = entry.key;
-            final item = entry.value;
-            double required = _safe(item['totalRequired']);
-            double paid = _safe(item['totalPaid']);
-            double remaining = required - paid;
-            int daysLate = item['daysLate'] ?? 0;
+/// إبقاء شريط الفلاتر ثابتًا أعلى الشاشة أثناء التمرير
+class _FiltersDelegate extends SliverPersistentHeaderDelegate {
+  final Widget child;
+  final double height;
+  final Color bg;
 
-            Color riskColor = daysLate > 60
-                ? _red
-                : daysLate > 30
-                    ? _orange
-                    : Colors.amber;
-            String riskLabel = daysLate > 60
-                ? 'حرج'
-                : daysLate > 30
-                    ? 'متوسط'
-                    : 'منخفض';
+  _FiltersDelegate(
+      {required this.child, required this.height, required this.bg});
 
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF334155)
-                    : const Color(0xFFFAFAFA),
-                borderRadius: BorderRadius.circular(10),
-                border: Border(
-                    right: BorderSide(color: riskColor, width: 3)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: riskColor.withOpacity(0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Text('${i + 1}',
-                          style: TextStyle(
-                              color: riskColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item['FullNameArabic'] ?? '',
-                            style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: textColor,
-                                fontSize: 12),
-                            overflow: TextOverflow.ellipsis),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${item['branchName'] ?? ''} | ${(item['Kind_subscrip'] ?? '').toString().contains('الدراسة') ? '📚' : '🚌'}',
-                          style: TextStyle(
-                              fontSize: 10, color: Colors.grey[500]),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FittedBox(
-                        child: Text('${_formatCurrency(remaining)} ج.م',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: _red,
-                                fontSize: 12)),
-                      ),
-                      const SizedBox(height: 3),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: riskColor.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text('$daysLate يوم - $riskLabel',
-                            style: TextStyle(
-                                fontSize: 9,
-                                color: riskColor,
-                                fontWeight: FontWeight.bold)),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return Container(color: bg, child: child);
   }
+
+  @override
+  bool shouldRebuild(covariant _FiltersDelegate oldDelegate) => true;
 }
