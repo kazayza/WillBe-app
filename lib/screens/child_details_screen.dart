@@ -8,6 +8,9 @@ import 'ChildAbsenceHistoryScreen.dart';
 import '../providers/classes_provider.dart';
 import '../providers/children_provider.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/attachments_section.dart';
+import 'attachments_screen.dart';
+import 'audit_history_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -471,8 +474,11 @@ _buildInfoCard(
                             ),
                           ],
                         ),
-                        child: const Center(
-                          child: Icon(
+                        child: OwnerPhoto(
+                          ownerType: 'child',
+                          ownerId: widget.childId,
+                          size: 100,
+                          fallback: const Icon(
                             Icons.face_rounded,
                             size: 60,
                             color: Color(0xFF6366F1),
@@ -590,6 +596,24 @@ _buildInfoCard(
             label: "طباعة",
             color: const Color(0xFFF59E0B),
             onTap: () {},
+          ),
+          _buildQuickActionDivider(isDark),
+          _buildQuickAction(
+            icon: Icons.attach_file_rounded,
+            label: "المرفقات",
+            color: const Color(0xFF16233F),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AttachmentsScreen(
+                    ownerType: 'child',
+                    ownerId: widget.childId,
+                    ownerName: widget.childName,
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -1085,7 +1109,18 @@ _buildInfoCard(
               label: "السجل",
               color: const Color(0xFF6B7280),
               isDark: isDark,
-              onTap: () {},
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AuditHistoryScreen(
+                      table: 'tbl_Child',
+                      recordId: widget.childId,
+                      entityName: widget.childName,
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),

@@ -1,0 +1,33 @@
+# بناء تحقق iOS: يترجم التطبيق على بيئة macOS دون توقيع،
+# للتأكد من سلامة كود iOS قبل أي خطوة نشر فعلية
+name: iOS Build Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/ios-build.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      # بناء بلا توقيع: للتحقق من الترجمة فقط، وليس للنشر
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign

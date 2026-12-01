@@ -202,6 +202,26 @@ class AppSections {
         title: 'إشراف الموارد البشرية',
         icon: Icons.admin_panel_settings_rounded,
       ),
+      SubScreen(
+        formName: 'frm_CheckinDay',
+        title: 'حضور اليوم (بالبصمة)',
+        icon: Icons.calendar_month_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_PermissionApprovals',
+        title: 'طلبات الأذونات',
+        icon: Icons.schedule_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_LeaveApprovals',
+        title: 'طلبات الإجازات',
+        icon: Icons.beach_access_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_LeaveBalances',
+        title: 'أرصدة الإجازات',
+        icon: Icons.account_balance_wallet_rounded,
+      ),
 
     ],
   );
@@ -582,6 +602,16 @@ class AppSections {
         icon: Icons.notifications_active_rounded,
       ),
       SubScreen(
+        formName: 'frm_CheckinSettings',
+        title: 'إعدادات الحضور',
+        icon: Icons.fingerprint_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_SystemAudit',
+        title: 'سجل مراجعة النظام',
+        icon: Icons.fact_check_rounded,
+      ),
+      SubScreen(
         formName: 'frm_salesPolo',
         title: 'مبيعات التيشيرتات',
         icon: Icons.checkroom_rounded,
@@ -592,6 +622,60 @@ class AppSections {
   // ═══════════════════════════════════════════════════════════════
   // 📋 قائمة كل الأقسام
   // ═══════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
+  // 📦 المخازن
+  // ═══════════════════════════════════════════════════════════════
+  static const inventory = AppSection(
+    id: 'inventory',
+    title: 'المخازن',
+    subtitle: 'الأصناف والمخزون والموردون والتحويلات والجرد والتقارير',
+    icon: Icons.warehouse_rounded,
+    gradient: [Color(0xFF0D9488), Color(0xFF0F766E)],
+    permissionKeys: ['frm_Items', 'frm_Stock', 'frm_OpeningStock', 'frm_StockTransfers', 'frm_StockCount', 'frm_InventoryReports', 'frm_Suppliers', 'frm_ItemSales'],
+    screens: [
+      SubScreen(
+        formName: 'frm_Items',
+        title: 'الأصناف',
+        icon: Icons.inventory_2_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_Stock',
+        title: 'المخزون الحالي',
+        icon: Icons.inventory_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_OpeningStock',
+        title: 'الجرد الافتتاحي',
+        icon: Icons.fact_check_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_StockTransfers',
+        title: 'تحويلات المخزون',
+        icon: Icons.swap_horiz_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_StockCount',
+        title: 'الجرد والتسوية',
+        icon: Icons.fact_check_outlined,
+      ),
+      SubScreen(
+        formName: 'frm_InventoryReports',
+        title: 'تقارير المخزون',
+        icon: Icons.bar_chart_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_Suppliers',
+        title: 'الموردون والمشتريات',
+        icon: Icons.local_shipping_rounded,
+      ),
+      SubScreen(
+        formName: 'frm_ItemSales',
+        title: 'مستحقات الأصناف',
+        icon: Icons.pending_actions_rounded,
+      ),
+    ],
+  );
+
   static const List<AppSection> all = [
     children,
     hr,
@@ -600,6 +684,7 @@ class AppSections {
     expenses,
     reports,
     bus,
+    inventory,
     settings,
   ];
 

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:excel/excel.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
+import 'api_service.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -22,6 +23,7 @@ class ReportIncomeKindService {
     try {
       final response = await _client.get(
         Uri.parse('$baseUrl/general/branches'),
+        headers: await ApiService.authHeader(),
       );
 
       if (response.statusCode == 200) {
@@ -42,6 +44,7 @@ class ReportIncomeKindService {
     try {
       final response = await _client.get(
         Uri.parse('$baseUrl/report-income-kind/income-groups'),
+        headers: await ApiService.authHeader(),
       );
 
       if (response.statusCode == 200) {
@@ -67,7 +70,7 @@ class ReportIncomeKindService {
         url += '?group=$group';
       }
 
-      final response = await _client.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url), headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> data = json.decode(response.body);
@@ -117,7 +120,7 @@ class ReportIncomeKindService {
         uri = uri.replace(queryParameters: params);
       }
 
-      final response = await _client.get(uri);
+      final response = await _client.get(uri, headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         return json.decode(response.body);
@@ -139,7 +142,7 @@ class ReportIncomeKindService {
         url += '?search=$search';
       }
 
-      final response = await _client.get(Uri.parse(url));
+      final response = await _client.get(Uri.parse(url), headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         final Map<String, dynamic> data = json.decode(response.body);
@@ -180,7 +183,7 @@ class ReportIncomeKindService {
         uri = uri.replace(queryParameters: params);
       }
 
-      final response = await _client.get(uri);
+      final response = await _client.get(uri, headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         return json.decode(response.body);

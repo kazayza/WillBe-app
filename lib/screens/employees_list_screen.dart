@@ -8,6 +8,7 @@ import '../models/employee_model.dart';
 import 'employee_form_screen.dart';
 import 'employee_details_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/attachment_service.dart';
 
 class EmployeesListScreen extends StatefulWidget {
   const EmployeesListScreen({super.key});
@@ -33,6 +34,27 @@ class _EmployeesListScreenState extends State<EmployeesListScreen>
 
   bool _isSearching = false;
   int _activeFiltersCount = 0;
+
+  // 📎 روابط الصور الشخصية للموظفين الظاهرين (طلب جماعي واحد)
+  final Map<int, String> _photoUrls = {};
+  String _photoKey = '';
+
+  void _syncPhotos(List<Employee> employees) {
+    final ids = employees.map((e) => e.id).toList();
+    final key = ids.join(',');
+    if (key == _photoKey) return;
+    _photoKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final photos = await AttachmentService.photosFor('employee', ids);
+      if (mounted) {
+        setState(() {
+          _photoUrls
+            ..clear()
+            ..addAll(photos);
+        });
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -365,6 +387,7 @@ Widget _buildInfoRow({
     final isDark = themeProvider.isDark;
     final canAdd = Provider.of<AuthProvider>(context, listen: false)
         .canAdd('Employee List');
+    _syncPhotos(provider.employees);
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF5F6FA),
@@ -406,7 +429,7 @@ Widget _buildInfoRow({
                             final emp = provider.employees[index];
                             return FadeTransition(
                               opacity: _fadeAnimation,
-                              child: _buildEmployeeCard(emp, isDark, index),
+                              child: _buildEmployeeCard(emp, isDark, index, _photoUrls[emp.id]),
                             );
                           },
                           childCount: provider.employees.length,
@@ -906,7 +929,7 @@ Widget _buildInfoRow({
   }
 
   // 👤 Employee Card
-Widget _buildEmployeeCard(Employee emp, bool isDark, int index) {
+Widget _buildEmployeeCard(Employee emp, bool isDark, int index, String? photoUrl) {
   final statusColor = emp.status ? const Color(0xFF10B981) : const Color(0xFFEF4444);
   final cardColor = emp.status ? const Color(0xFF3B82F6) : const Color(0xFF6B7280);
 
@@ -986,16 +1009,36 @@ Widget _buildEmployeeCard(Employee emp, bool isDark, int index) {
                               ),
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            child: Center(
-                              child: Text(
-                                emp.empName.isNotEmpty ? emp.empName[0] : "?",
-                                style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.bold,
-                                  color: cardColor,
-                                ),
-                              ),
-                            ),
+                            child: photoUrl != null
+                                ? ClipRRect(
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Image.network(
+                                      photoUrl,
+                                      width: 56,
+                                      height: 56,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Center(
+                                        child: Text(
+                                          emp.empName.isNotEmpty ? emp.empName[0] : "?",
+                                          style: TextStyle(
+                                            fontSize: 24,
+                                            fontWeight: FontWeight.bold,
+                                            color: cardColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : Center(
+                                    child: Text(
+                                      emp.empName.isNotEmpty ? emp.empName[0] : "?",
+                                      style: TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.bold,
+                                        color: cardColor,
+                                      ),
+                                    ),
+                                  ),
                           ),
                         ),
                         // Status Indicator

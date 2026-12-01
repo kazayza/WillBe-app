@@ -19,6 +19,7 @@ import 'expenses_list_screen.dart';
 import 'section_screens_page.dart'; 
 import 'change_password_screen.dart';
 import 'font_settings_screen.dart';
+import '../widgets/home_checkin_card.dart';
 import 'notifications_screen.dart';
 import 'tasks_list_screen.dart';
 import 'add_expense_screen.dart';
@@ -338,6 +339,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               _buildWelcomeCard(user, isDark),
                               const SizedBox(height: 24),
 
+                              // 🕐 بطاقة الحضور — أمام الموظف فور فتح التطبيق
+                              if (user?.empId != null) ...[
+                                HomeCheckinCard(
+                                    empId: user!.empId!, isDark: isDark),
+                                const SizedBox(height: 24),
+                              ],
+
                               // 2️⃣ Stats Section
                               _buildStatsSection(isDark, auth),
                               const SizedBox(height: 28),
@@ -636,26 +644,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF0F0F1E) : Colors.white,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: Center(
-                child: Text(
-                  _getInitials(user?.fullName ?? "م"),
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    foreground: Paint()
-                      ..shader = const LinearGradient(
-                        colors: [Color(0xFF6366F1), Color(0xFFEC4899)],
-                      ).createShader(const Rect.fromLTWH(0, 0, 50, 50)),
-                  ),
-                ),
-              ),
+            child: HomeUserAvatar(
+              empId: user?.empId,
+              fullName: user?.fullName ?? "مستخدم",
+              isDark: isDark,
             ),
           ),
           const SizedBox(width: 16),
@@ -2554,7 +2546,7 @@ Widget _buildDrawer(AuthProvider auth, dynamic user, bool isDark) {
                   isSelected: true,
                   onTap: () => Navigator.pop(context),
                 ),
-                
+
                 const SizedBox(height: 20),
 
                 // ═══════════════════════════════════════════════════════

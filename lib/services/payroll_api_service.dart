@@ -25,6 +25,7 @@ class PayrollApiService {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        ...await ApiService.authHeader(),
       },
       body: json.encode({
         'month': month,
@@ -65,6 +66,7 @@ class PayrollApiService {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
+          ...await ApiService.authHeader(),
         },
         body: json.encode({
           'month': month,
@@ -101,6 +103,7 @@ class PayrollApiService {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
+          ...await ApiService.authHeader(),
         },
         body: json.encode({
           'expenseId': expenseId,
@@ -136,6 +139,7 @@ class PayrollApiService {
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
+          ...await ApiService.authHeader(),
         },
         body: json.encode({
           'expenseId': expenseId,

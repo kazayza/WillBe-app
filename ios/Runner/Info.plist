@@ -49,5 +49,7 @@
 	<string>يحتاج التطبيق الوصول إلى الميكروفون لتحويل الكلام إلى نص في تسجيل التواصل</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>يحتاج التطبيق التعرف على الكلام لتحويله إلى نص في تسجيل التواصل</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>يستخدم التطبيق بصمة الوجه للتحقق من هويتك عند تسجيل الحضور والانصراف بالبصمة</string>
 </dict>
 </plist>

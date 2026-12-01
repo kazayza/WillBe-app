@@ -8,10 +8,31 @@ class ApiService {
   static const String baseUrl = "https://willbee-backend.vercel.app/api";
 
   // ==================== HEADERS ====================
+  /// توكن الجلسة المحفوظ مع بيانات الدخول (يُستخدم في ترويسة التفويض)
+  static Future<String?> _storedToken() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('user_data');
+      if (raw == null) return null;
+      final decoded = jsonDecode(raw);
+      final t = decoded is Map ? decoded['token'] : null;
+      return (t is String && t.isNotEmpty) ? t : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// ترويسة التفويض وحدها — للخدمات التي تبني طلباتها بنفسها
+  static Future<Map<String, String>> authHeader() async {
+    final t = await _storedToken();
+    return t == null ? {} : {"Authorization": "Bearer $t"};
+  }
+
   static Future<Map<String, String>> _getHeaders() async {
     return {
       "Content-Type": "application/json",
       "Accept": "application/json",
+      ...await authHeader(),
     };
   }
 
@@ -706,6 +727,9 @@ static Future<Map<String, dynamic>> addGeneralIncome({
   required String userAdd,
   required DateTime addTime,
   required DateTime payDate,
+  int? variantId, // 📦 متغير الصنف المباع (ربط المخزون)
+  int? qty,       // 📦 الكمية المباعة
+  double? unitPrice, // 🧾 سعر وحدة البيع (لبناء بيع آجل بإجمالي صحيح)
 }) async {
   try {
     final response = await post('incomes/general', {
@@ -719,11 +743,18 @@ static Future<Map<String, dynamic>> addGeneralIncome({
       'userAdd': userAdd,
       'addTime': addTime.toIso8601String(),
       'payDate': payDate.toIso8601String(),
+      if (variantId != null) 'variantId': variantId,
+      if (qty != null) 'qty': qty,
+      if (unitPrice != null) 'unitPrice': unitPrice,
     });
     return {
       'success': true,
       'message': response['message'] ?? 'تم التحصيل بنجاح',
       'id': response['id'],
+      'freeApplied': response['freeApplied'] == true,
+      'saleId': response['saleId'],
+      'saleTotal': (response['saleTotal'] as num?)?.toDouble(),
+      'saleRemaining': (response['saleRemaining'] as num?)?.toDouble(),
     };
   } catch (e) {
     debugPrint('Error adding general income: $e');
@@ -806,6 +837,8 @@ static Future<Map<String, dynamic>> updateIncome({
   String? notes,
   required DateTime payDate,
   required String useredit,
+  int? variantId, // 📦 عند غيابه يبقي الخادم أثر المخزون كما هو (وضع الحفاظ)
+  int? qty,
 }) async {
   try {
     final response = await put('incomes/$id', {
@@ -819,6 +852,8 @@ static Future<Map<String, dynamic>> updateIncome({
       'payDate': payDate.toIso8601String(),
       'useredit': useredit,
       'editTime': DateTime.now().toIso8601String(),
+      if (variantId != null) 'variantId': variantId,
+      if (qty != null) 'qty': qty,
     });
     return {
       'success': true,
@@ -2033,9 +2068,11 @@ static Future<Map<String, dynamic>> updateUser(int id, Map<String, dynamic> data
 }
 
 /// تفعيل / تعطيل مستخدم
-static Future<Map<String, dynamic>> toggleUserActive(int id, bool isActive) async {
+static Future<Map<String, dynamic>> toggleUserActive(int id, bool isActive,
+    {String? actorName}) async {
   try {
-    final response = await patch('users/$id/status', {'IsActive': isActive});
+    final response = await patch('users/$id/status',
+        {'IsActive': isActive, 'actorName': actorName});
     return response;
   } catch (e) {
     debugPrint('Error toggling user status: $e');
@@ -2044,9 +2081,10 @@ static Future<Map<String, dynamic>> toggleUserActive(int id, bool isActive) asyn
 }
 
 /// حذف مستخدم
-static Future<Map<String, dynamic>> deleteUser(int id) async {
+static Future<Map<String, dynamic>> deleteUser(int id,
+    {String? actorName}) async {
   try {
-    final response = await delete('users/$id');
+    final response = await delete('users/$id', {'actorName': actorName});
     return response;
   } catch (e) {
     debugPrint('Error deleting user: $e');

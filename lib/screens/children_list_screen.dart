@@ -7,6 +7,7 @@ import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import 'child_form_screen.dart';
 import 'child_details_screen.dart';
+import '../services/attachment_service.dart';
 
 class ChildrenListScreen extends StatefulWidget {
   const ChildrenListScreen({super.key});
@@ -27,6 +28,27 @@ class _ChildrenListScreenState extends State<ChildrenListScreen>
   late Animation<double> _fadeAnimation;
 
   bool _isSearching = false;
+
+  // 📎 روابط الصور الشخصية للأطفال الظاهرين (طلب جماعي واحد)
+  final Map<int, String> _photoUrls = {};
+  String _photoKey = '';
+
+  void _syncPhotos(List<Child> children) {
+    final ids = children.map((c) => c.id).toList();
+    final key = ids.join(',');
+    if (key == _photoKey) return;
+    _photoKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final photos = await AttachmentService.photosFor('child', ids);
+      if (mounted) {
+        setState(() {
+          _photoUrls
+            ..clear()
+            ..addAll(photos);
+        });
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -87,6 +109,7 @@ class _ChildrenListScreenState extends State<ChildrenListScreen>
     final isDark = themeProvider.isDark;
     final canAdd = Provider.of<AuthProvider>(context, listen: false)
         .canAdd('شاشة الأطفال');
+    _syncPhotos(provider.children);
 
     return Scaffold(
       backgroundColor: isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF5F6FA),
@@ -133,7 +156,7 @@ class _ChildrenListScreenState extends State<ChildrenListScreen>
                               final child = provider.children[index];
                               return FadeTransition(
                                 opacity: _fadeAnimation,
-                                child: _buildChildCard(child, isDark, index, provider),
+                                child: _buildChildCard(child, isDark, index, provider, _photoUrls[child.id]),
                               );
                             },
                             childCount: provider.children.length,
@@ -554,7 +577,7 @@ class _ChildrenListScreenState extends State<ChildrenListScreen>
 
   // 👶 Child Card with Swipe
 // 👶 Child Card with Swipe (مع صلاحيات)
-Widget _buildChildCard(Child child, bool isDark, int index, ChildrenProvider provider) {
+Widget _buildChildCard(Child child, bool isDark, int index, ChildrenProvider provider, String? photoUrl) {
   const Color cardColor = Color(0xFF6366F1);
   
   // 👈 التحقق من الصلاحيات
@@ -724,11 +747,26 @@ Widget _buildChildCard(Child child, bool isDark, int index, ChildrenProvider pro
                             ),
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: const Icon(
-                            Icons.face_rounded,
-                            color: cardColor,
-                            size: 35,
-                          ),
+                          child: photoUrl != null
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(18),
+                                  child: Image.network(
+                                    photoUrl,
+                                    width: 60,
+                                    height: 60,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.face_rounded,
+                                      color: cardColor,
+                                      size: 35,
+                                    ),
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.face_rounded,
+                                  color: cardColor,
+                                  size: 35,
+                                ),
                         ),
                       ),
 
@@ -928,7 +966,9 @@ Future<bool> _showDeleteConfirmation(Child child, ChildrenProvider provider) asy
   );
 
   if (result == true) {
-    final success = await provider.deleteChild(child.id);
+    final success = await provider.deleteChild(child.id,
+        editorName:
+            Provider.of<AuthProvider>(context, listen: false).user?.fullName);
     if (success && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

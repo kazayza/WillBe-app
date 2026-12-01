@@ -21,6 +21,12 @@ class UpdateService {
 
   // 🆕 فحص صامت (من غير Dialog) — بيرجع true لو فيه تحديث
   static Future<bool> hasUpdateAvailable() async {
+    // ⛔ على iOS تُعطَّل آلية التحديث الذاتي بالكامل: سياسة آبل تحظر تنزيل
+    // أي تحديث أو تثبيته من خارج متجر App Store، والتحديث هناك عبر المتجر فقط
+    if (Platform.isIOS) {
+      hasUpdate = false;
+      return false;
+    }
     try {
       PackageInfo packageInfo = await PackageInfo.fromPlatform();
       String currentVersion = packageInfo.version;
@@ -53,6 +59,7 @@ class UpdateService {
 
   // ① التحقق من وجود تحديث
   static Future<void> checkForUpdate(BuildContext context) async {
+    if (Platform.isIOS) return; // التحديث على iOS عبر App Store فقط
     final hasNewUpdate = await hasUpdateAvailable();
 
     if (hasNewUpdate && context.mounted) {
@@ -63,6 +70,7 @@ class UpdateService {
 
   // 🆕 عرض الدايلوج لو فيه تحديث مخزّن (من غير فحص تاني)
   static Future<void> showUpdateDialogIfNeeded(BuildContext context) async {
+    if (Platform.isIOS) return; // التحديث على iOS عبر App Store فقط
     if (hasUpdate &&
         latestVersionAvailable != null &&
         latestDownloadUrl != null &&

@@ -191,9 +191,9 @@ Future<void> fetchChildren({String? query, int? branchId, int? sessionId}) async
   }
 
   // 🔟 حذف طفل
-  Future<bool> deleteChild(int id) async {
+  Future<bool> deleteChild(int id, {String? editorName}) async {
     try {
-      await ApiService.delete('children/$id');
+      await ApiService.delete('children/$id', {'userEdit': editorName});
       await fetchChildren();
       return true;
     } catch (e) {

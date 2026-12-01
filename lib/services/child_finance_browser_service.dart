@@ -10,6 +10,7 @@ class ChildFinanceBrowserService {
   static Future<List<SessionOverviewModel>> getSessionsOverview() async {
     final response = await http.get(
       Uri.parse('$_base/sessions-overview'),
+      headers: await ApiService.authHeader(),
     );
 
     if (response.statusCode != 200) {

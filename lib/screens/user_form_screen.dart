@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/user_management_models.dart';
+import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 
@@ -125,6 +126,9 @@ class _UserFormScreenState extends State<UserFormScreen> {
         'EmpID': _selectedEmpId,
         'IsActive': _isActive,
         'permissions': permissions,
+        'actorName': Provider.of<AuthProvider>(context, listen: false)
+            .user
+            ?.fullName,
       };
 
       if (_isEdit) {

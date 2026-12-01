@@ -8,6 +8,10 @@ import 'employee_absence_details_screen.dart';
 import 'employee_salary_history_screen.dart';
 import 'salary_inquiry_screen.dart';
 import '../providers/auth_provider.dart';
+import '../services/checkin_service.dart';
+import '../widgets/attachments_section.dart';
+import 'attachments_screen.dart';
+import 'audit_history_screen.dart';
 
 class EmployeeDetailsScreen extends StatefulWidget {
   final Employee employee;
@@ -248,8 +252,6 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen>
 
   // 🎨 Sliver App Bar with Hero
   Widget _buildSliverAppBar(bool isDark, Employee emp) {
-    final statusColor = emp.status ? const Color(0xFF10B981) : const Color(0xFFEF4444);
-
     return SliverAppBar(
       expandedHeight: 280,
       floating: false,
@@ -369,42 +371,17 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen>
                                 ),
                               ],
                             ),
-                            child: Center(
-                              child: Text(
+                            child: OwnerPhoto(
+                              ownerType: 'employee',
+                              ownerId: emp.id,
+                              size: 100,
+                              fallback: Text(
                                 emp.empName.isNotEmpty ? emp.empName[0] : "?",
                                 style: const TextStyle(
                                   fontSize: 42,
                                   fontWeight: FontWeight.bold,
                                   color: Color(0xFF3B82F6),
                                 ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        // Status Indicator
-                        Positioned(
-                          bottom: 5,
-                          right: 5,
-                          child: Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              color: statusColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: statusColor.withOpacity(0.5),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: Center(
-                              child: Icon(
-                                emp.status ? Icons.check : Icons.close,
-                                color: Colors.white,
-                                size: 14,
                               ),
                             ),
                           ),
@@ -512,7 +489,28 @@ class _EmployeeDetailsScreenState extends State<EmployeeDetailsScreen>
             color: const Color(0xFFF59E0B),
             onTap: () {},
           ),
+          _buildQuickActionDivider(isDark),
+          _buildQuickAction(
+            icon: Icons.attach_file_rounded,
+            label: "المرفقات",
+            color: const Color(0xFF16233F),
+            onTap: _openAttachments,
+          ),
         ],
+      ),
+    );
+  }
+
+  // 📎 فتح شاشة المرفقات الاحترافية
+  void _openAttachments() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AttachmentsScreen(
+          ownerType: 'employee',
+          ownerId: widget.employee.id,
+          ownerName: widget.employee.empName,
+        ),
       ),
     );
   }
@@ -996,7 +994,47 @@ Widget _buildTag({
               label: "سجل النشاط",
               color: const Color(0xFF6B7280),
               isDark: isDark,
-              onTap: () {},
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => AuditHistoryScreen(
+                      table: 'tbl_empolyee',
+                      recordId: widget.employee.id,
+                      entityName: widget.employee.empName,
+                    ),
+                  ),
+                );
+              },
+            ),
+            _buildActionCard(
+              icon: Icons.fingerprint_rounded,
+              label: "حقوق الحضور",
+              color: const Color(0xFF16233F),
+              isDark: isDark,
+              onTap: () {
+                final user =
+                    Provider.of<AuthProvider>(context, listen: false).user;
+                if (user?.isAdmin != true) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('حقوق الحضور تديرها الإدارة فقط',
+                          textAlign: TextAlign.center),
+                      backgroundColor: Color(0xFFC93B3B),
+                      behavior: SnackBarBehavior.floating,
+                      margin: EdgeInsets.all(16),
+                    ),
+                  );
+                  return;
+                }
+                showDialog(
+                  context: context,
+                  builder: (_) => _CheckinRightsDialog(
+                    empId: widget.employee.id,
+                    empName: widget.employee.empName,
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -1268,5 +1306,204 @@ Widget _buildTag({
     } catch (e) {
       return date.toString();
     }
+  }
+}
+// ═══════════════════════════════════════════════════════════════
+// 🔑 حوار حقوق الحضور — يديره الأدمن من تفاصيل الموظف
+// ═══════════════════════════════════════════════════════════════
+class _CheckinRightsDialog extends StatefulWidget {
+  final int empId;
+  final String empName;
+
+  const _CheckinRightsDialog({required this.empId, required this.empName});
+
+  @override
+  State<_CheckinRightsDialog> createState() => _CheckinRightsDialogState();
+}
+
+class _CheckinRightsDialogState extends State<_CheckinRightsDialog> {
+  bool _loading = true;
+  bool _saving = false;
+  bool _can = false;
+  bool _exLoc = false;
+  bool _exAtt = false;
+  bool _deviceBound = false;
+  bool _resetDevice = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await CheckinService.rights(widget.empId);
+      if (mounted) {
+        setState(() {
+          _can = r['CanMobileCheckin'] == true;
+          _exLoc = r['ExemptFromLocation'] == true;
+          _exAtt = r['ExemptFromAttendance'] == true;
+          _deviceBound = r['DeviceBound'] == true || r['DeviceBound'] == 1;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        _err(CheckinService.errorMessage(e));
+      }
+    }
+  }
+
+  void _err(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg, textAlign: TextAlign.center),
+        backgroundColor: const Color(0xFFC93B3B),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        margin: const EdgeInsets.all(16),
+      ),
+    );
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      await CheckinService.updateRights(widget.empId, {
+        'canMobileCheckin': _can,
+        'exemptFromLocation': _exLoc,
+        'exemptFromAttendance': _exAtt,
+        'resetDevice': _resetDevice,
+        'byName': Provider.of<AuthProvider>(context, listen: false)
+                .user
+                ?.fullName ??
+            '',
+      });
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تم حفظ حقوق الحضور', textAlign: TextAlign.center),
+            backgroundColor: Color(0xFF159A66),
+            behavior: SnackBarBehavior.floating,
+            margin: EdgeInsets.all(16),
+          ),
+        );
+      }
+    } catch (e) {
+      _err(CheckinService.errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('حقوق الحضور — ${widget.empName}',
+          style: const TextStyle(fontSize: 15)),
+      content: _loading
+          ? const SizedBox(
+              height: 90,
+              child: Center(
+                  child: CircularProgressIndicator(color: Color(0xFF16233F))),
+            )
+          : SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('التسجيل من الهاتف',
+                        style: TextStyle(fontSize: 14)),
+                    subtitle: const Text(
+                        'يسمح للموظف بتسجيل حضوره وانصرافه ببصمته',
+                        style: TextStyle(fontSize: 11)),
+                    value: _can,
+                    activeColor: const Color(0xFF16233F),
+                    onChanged: (v) => setState(() => _can = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('معفى من شرط الموقع',
+                        style: TextStyle(fontSize: 14)),
+                    subtitle: const Text(
+                        'يسجل من أي مكان دون التحقق من نطاق الفرع',
+                        style: TextStyle(fontSize: 11)),
+                    value: _exLoc,
+                    activeColor: const Color(0xFF16233F),
+                    onChanged: (v) => setState(() => _exLoc = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('معفى من الحضور أصلًا',
+                        style: TextStyle(fontSize: 14)),
+                    subtitle: const Text(
+                        'لا يسجل حضورًا ولا يُحسب غائبًا',
+                        style: TextStyle(fontSize: 11)),
+                    value: _exAtt,
+                    activeColor: const Color(0xFF16233F),
+                    onChanged: (v) => setState(() => _exAtt = v),
+                  ),
+                  const Divider(height: 22),
+                  Row(
+                    children: [
+                      const Icon(Icons.phone_android_rounded,
+                          size: 19, color: Color(0xFF16233F)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _deviceBound
+                              ? 'الهاتف مربوط بهذا الموظف'
+                              : 'لا يوجد هاتف مربوط بعد — يُربط عند أول تسجيل',
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_deviceBound) ...[
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: const Text('إعادة تعيين الهاتف عند الحفظ',
+                          style: TextStyle(fontSize: 13)),
+                      subtitle: const Text(
+                          'يُستخدم عند تغيير الموظف لهاتفه',
+                          style: TextStyle(fontSize: 11)),
+                      value: _resetDevice,
+                      activeColor: const Color(0xFFC93B3B),
+                      onChanged: (v) =>
+                          setState(() => _resetDevice = v ?? false),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        ElevatedButton(
+          onPressed: (_loading || _saving) ? null : _save,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF16233F),
+            foregroundColor: Colors.white,
+          ),
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+              : const Text('حفظ'),
+        ),
+      ],
+    );
   }
 }

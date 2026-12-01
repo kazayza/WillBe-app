@@ -18,7 +18,7 @@ class ProfitLossService {
       final uri = Uri.parse(
         '$_baseEndpoint/report?startDate=$startDate&endDate=$endDate&branchId=$branchId',
       );
-      final response = await http.get(uri);
+      final response = await http.get(uri, headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -39,7 +39,7 @@ class ProfitLossService {
   static Future<SummaryData> getSummary({String period = 'month'}) async {
     try {
       final uri = Uri.parse('$_baseEndpoint/summary?period=$period');
-      final response = await http.get(uri);
+      final response = await http.get(uri, headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -65,7 +65,7 @@ class ProfitLossService {
       final uri = Uri.parse(
         '$_baseEndpoint/monthly-trend?year=$year&branchId=$branchId',
       );
-      final response = await http.get(uri);
+      final response = await http.get(uri, headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -91,7 +91,7 @@ class ProfitLossService {
       final uri = Uri.parse(
         '$_baseEndpoint/by-branch?startDate=$startDate&endDate=$endDate',
       );
-      final response = await http.get(uri);
+      final response = await http.get(uri, headers: await ApiService.authHeader());
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);

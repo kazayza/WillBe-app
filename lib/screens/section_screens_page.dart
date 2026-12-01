@@ -8,6 +8,14 @@ import '../providers/theme_provider.dart';
 
 // Import your screens
 import 'children_list_screen.dart';
+import 'items_screen.dart';
+import 'opening_stock_screen.dart';
+import 'transfers_screen.dart';
+import 'stock_count_screen.dart';
+import 'inventory_reports_screen.dart';
+import 'suppliers_screen.dart';
+import 'item_sales_screen.dart';
+import 'stock_screen.dart';
 import 'employees_list_screen.dart';
 import 'employee_form_screen.dart';
 import 'employee_attendance_screen.dart';
@@ -31,6 +39,12 @@ import 'general_income_screen.dart';
 import 'income_review_screen.dart';
 import 'all_incomes_screen.dart';
 import 'income_kpi_screen.dart';
+import 'attendance_settings_screen.dart';
+import 'attendance_day_screen.dart';
+import 'permission_approvals_screen.dart';
+import 'leave_approvals_screen.dart';
+import 'leave_balances_screen.dart';
+import 'system_audit_screen.dart';
 import 'classes_dashboard_screen.dart';
 import 'attendance_children_screen.dart';
 import 'children_attendance_report_screen.dart';
@@ -144,6 +158,20 @@ class _SectionScreensPageState extends State<SectionScreensPage>
     'frm_users': () => const UsersListScreen(),
     'frm_Managment': () => const ManagementsScreen(),
     'frm_AdminNotifications': () => const AdminNotificationsScreen(),
+    'frm_CheckinSettings': () => const AttendanceSettingsScreen(),
+    'frm_CheckinDay': () => const AttendanceDayScreen(),
+    'frm_PermissionApprovals': () => const PermissionApprovalsScreen(),
+    'frm_LeaveApprovals': () => const LeaveApprovalsScreen(),
+    'frm_LeaveBalances': () => const LeaveBalancesScreen(),
+    'frm_Items': () => const ItemsScreen(),
+    'frm_Stock': () => const StockScreen(),
+    'frm_OpeningStock': () => const OpeningStockScreen(),
+    'frm_StockTransfers': () => const TransfersScreen(),
+    'frm_StockCount': () => const StockCountScreen(),
+    'frm_InventoryReports': () => const InventoryReportsScreen(),
+    'frm_Suppliers': () => const SuppliersScreen(),
+    'frm_ItemSales': () => const ItemSalesScreen(),
+    'frm_SystemAudit': () => const SystemAuditScreen(),
   };
 
   @override
@@ -177,6 +205,17 @@ class _SectionScreensPageState extends State<SectionScreensPage>
       if (screen.formName == 'frm_AdminNotifications') {
         final role = auth.user?.role ?? '';
         return role == 'Admin';
+      }
+      // 🕐 شاشات الحضور وسجل النظام: للإدارة فقط (أدمن ومدير)
+      if (const {
+        'frm_CheckinSettings',
+        'frm_CheckinDay',
+        'frm_PermissionApprovals',
+        'frm_LeaveApprovals',
+        'frm_LeaveBalances',
+        'frm_SystemAudit',
+      }.contains(screen.formName)) {
+        return auth.user?.isAdmin ?? false;
       }
       return auth.canView(screen.formName);
     }).toList();

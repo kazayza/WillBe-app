@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/user_management_models.dart';
+import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import 'user_form_screen.dart';
@@ -79,7 +80,10 @@ class _UsersListScreenState extends State<UsersListScreen> {
   // ─────────────── عمليات ───────────────
   Future<void> _toggleActive(UserListItem user, bool value) async {
     try {
-      await ApiService.toggleUserActive(user.userId, value);
+      await ApiService.toggleUserActive(user.userId, value,
+          actorName: Provider.of<AuthProvider>(context, listen: false)
+              .user
+              ?.fullName);
       _showSnackBar(value ? 'تم تفعيل المستخدم' : 'تم تعطيل المستخدم',
           color: const Color(0xFF10B981));
       _loadUsers();
@@ -114,7 +118,10 @@ class _UsersListScreenState extends State<UsersListScreen> {
     if (confirm != true) return;
 
     try {
-      await ApiService.deleteUser(user.userId);
+      await ApiService.deleteUser(user.userId,
+          actorName: Provider.of<AuthProvider>(context, listen: false)
+              .user
+              ?.fullName);
       _showSnackBar('تم حذف المستخدم بنجاح', color: const Color(0xFF10B981));
       _loadUsers();
     } catch (e) {

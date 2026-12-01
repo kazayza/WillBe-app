@@ -12,6 +12,7 @@ class FinanceSessionDetailsService {
   ) async {
     final response = await http.get(
       Uri.parse('$_base/session-dashboard/$sessionId'),
+      headers: await ApiService.authHeader(),
     );
 
     if (response.statusCode != 200) {
@@ -52,7 +53,7 @@ class FinanceSessionDetailsService {
       '&pageSize=$pageSize',
     );
 
-    final response = await http.get(uri);
+    final response = await http.get(uri, headers: await ApiService.authHeader());
 
     if (response.statusCode != 200) {
       throw Exception('فشل في تحميل السجلات');

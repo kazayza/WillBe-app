@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'api_service.dart';
 import '../models/expenses_kpi_model.dart';
 
 class ExpensesKPIService {
@@ -29,7 +30,7 @@ class ExpensesKPIService {
       print('🔵 Request URL: $uri');
 
       final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
+          .get(uri, headers: {'Content-Type': 'application/json', ...await ApiService.authHeader()})
           .timeout(const Duration(seconds: 30));
 
       print('🟢 Status Code: ${response.statusCode}');
@@ -62,7 +63,7 @@ class ExpensesKPIService {
       print('🔵 Filters URL: $uri');
 
       final response = await http
-          .get(uri, headers: {'Content-Type': 'application/json'})
+          .get(uri, headers: {'Content-Type': 'application/json', ...await ApiService.authHeader()})
           .timeout(const Duration(seconds: 15));
 
       print('🟢 Filters Status: ${response.statusCode}');

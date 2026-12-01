@@ -331,6 +331,31 @@ class _AddExpenseScreenState extends State<AddExpenseScreen>
 
               // البيان
               _buildNotesField(isDark),
+              const SizedBox(height: 20),
+
+              // 🧾 شراء البضاعة لم يعد من هنا
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D9488).withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: const Color(0xFF0D9488).withOpacity(0.35)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.local_shipping_rounded,
+                        color: Color(0xFF0F766E), size: 20),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'لشراء بضاعة من مورد: استخدم «الموردون والمشتريات» من قسم المخازن — تُسجَّل الفاتورة هناك وتظهر مديونيتك للمورد ودفعاتك له.',
+                        style: TextStyle(fontSize: 12.5, height: 1.5),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 32),
 
               // زر الحفظ

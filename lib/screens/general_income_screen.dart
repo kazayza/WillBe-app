@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_service.dart';
+import '../services/inventory_service.dart';
 import '../providers/auth_provider.dart';
 
 class GeneralIncomeScreen extends StatefulWidget {
@@ -54,7 +55,23 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
   int? _selectedBranchId;
   String? _selectedKindGroup;
   Map<String, dynamic>? _selectedChild;
-  
+
+  // 📦 بيع من المخزون (عند اختيار نوع إيراد مرتبط بصنف)
+  List<InvItem> _invItems = [];
+  InvItem? _saleItem;
+  int? _saleVariantId;
+  int _saleQty = 1;
+  final _saleQtyCtrl = TextEditingController(text: '1');
+  final _unitPriceController = TextEditingController();
+
+  void _setSaleQty(int v) {
+    _saleQty = v < 1 ? 1 : v;
+    _saleQtyCtrl.text = '$_saleQty';
+    _syncSaleAmount();
+  }
+  bool _freeEligible = false;
+  Map<int, int> _variantStock = {};
+
   // ✅ تاريخ بدون وقت
   DateTime _payDate = DateTime(
     DateTime.now().year,
@@ -133,6 +150,7 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
   @override
   void initState() {
     super.initState();
+    _loadInvItems();
     _setupAnimations();
     _loadInitialData();
   }
@@ -164,6 +182,8 @@ class _GeneralIncomeScreenState extends State<GeneralIncomeScreen>
   @override
   void dispose() {
     _amountController.dispose();
+    _unitPriceController.dispose();
+    _saleQtyCtrl.dispose();
     _receiptController.dispose();
     _notesController.dispose();
     _searchController.dispose();
@@ -300,6 +320,9 @@ void _selectChild(Map<String, dynamic> child) {
       // إن لم تكن للطفل سنة مسجلة يبقى الاختيار الحالي كما هو
       // (العام الحالي افتراضيًا، أو «بدون عام» إن اختاره المستخدم)
     });
+    // 📦 الفرع قد يتغير مع الطفل: تحديث المتاح وفحص المجانية
+    _refreshVariantStock();
+    _checkFreeFirst();
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -361,10 +384,33 @@ void _selectChild(Map<String, dynamic> child) {
     }
 
     final amount = double.tryParse(_amountController.text);
-    if (amount == null || amount <= 0) {
+    // 📦 بيع مخزون: المتغير مطلوب — والمجاني أول مرة مبلغه صفر
+    if (_saleItem != null && _saleVariantId == null) {
+      _showSnackBar('اختر المقاس أو المتغير', isError: true);
+      return;
+    }
+    final bool isFreeSale = _saleItem != null && _freeEligible;
+    if (amount == null ||
+        amount < 0 ||
+        (amount <= 0 && !isFreeSale && _saleItem == null)) {
       _showSnackBar('أدخل مبلغ صحيح', isError: true);
       return;
     }
+    // 🧾 بيع بالأجل: المدفوع الآن لا يتجاوز إجمالي ثمن البيع
+    if (_saleItem != null && !isFreeSale) {
+      final saleTotal =
+          (double.tryParse(_unitPriceController.text) ?? 0) * _saleQty;
+      if (amount > saleTotal + 0.001) {
+        _showSnackBar(
+            'المدفوع الآن أكبر من إجمالي الثمن (${saleTotal.toStringAsFixed(0)} ج.م)',
+            isError: true);
+        return;
+      }
+    }
+    final double sendAmount = isFreeSale
+        ? ((double.tryParse(_unitPriceController.text) ?? 0) * _saleQty)
+        : amount;
+    final double displayAmount = isFreeSale ? 0 : amount;
 
     // الحصول على اسم نوع الإيراد
     String kindName = '';
@@ -399,7 +445,7 @@ void _selectChild(Map<String, dynamic> child) {
     }
 
     // ✅ عرض Bottom Sheet للتأكيد
-    final confirm = await _showPaymentConfirmation(amount, kindName,
+    final confirm = await _showPaymentConfirmation(displayAmount, kindName,
         sessionLabel: sessionLabel, receiptWarning: receiptWarning);
     if (confirm != true) return;
 
@@ -420,7 +466,7 @@ void _selectChild(Map<String, dynamic> child) {
       );
 
       final result = await ApiService.addGeneralIncome(
-        amount: amount,
+        amount: sendAmount,
         childId: _selectedChild!['ID_Child'],
         branchId: _selectedBranchId!,
         kindId: _selectedKindId!,
@@ -431,6 +477,11 @@ void _selectChild(Map<String, dynamic> child) {
         userAdd: user,
         addTime: DateTime.now(),
         payDate: payDateOnly,
+        variantId: _saleItem != null ? _saleVariantId : null,
+        qty: _saleItem != null ? _saleQty : null,
+        unitPrice: _saleItem != null
+            ? (double.tryParse(_unitPriceController.text) ?? 0)
+            : null,
       );
 
       setState(() => _isSaving = false);
@@ -448,7 +499,8 @@ void _selectChild(Map<String, dynamic> child) {
         await _showSuccessSheet(
           childName: childName,
           kindName: kindName,
-          amount: amount,
+          amount: displayAmount,
+          saleRemaining: (result['saleRemaining'] as num?)?.toDouble(),
           receiptLabel: receiptLabel,
           payDateLabel: payDateLabel,
           fatherPhone: fatherPhone,
@@ -471,6 +523,7 @@ void _selectChild(Map<String, dynamic> child) {
     required String childName,
     required String kindName,
     required double amount,
+    double? saleRemaining,
     required String receiptLabel,
     required String payDateLabel,
     required String fatherPhone,
@@ -542,6 +595,27 @@ void _selectChild(Map<String, dynamic> child) {
                   color: _isDark ? Colors.grey[400] : Colors.grey[600],
                 ),
               ),
+              if (saleRemaining != null && saleRemaining > 0) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: const Color(0xFFF59E0B).withOpacity(0.5)),
+                  ),
+                  child: Text(
+                    'الباقي على الطفل: ${_currencyFormat.format(saleRemaining)} ج.م — يظهر في «مستحقات الأصناف»',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFB45309)),
+                  ),
+                ),
+              ],
               const SizedBox(height: 24),
               if (hasFather || hasMother) ...[
                 Text(
@@ -701,6 +775,12 @@ void _selectChild(Map<String, dynamic> child) {
     setState(() {
       _selectedKindId = null;
       _selectedKindGroup = null;
+      _saleItem = null;
+      _saleVariantId = null;
+      _saleQty = 1;
+      _saleQtyCtrl.text = '1';
+      _freeEligible = false;
+      _unitPriceController.clear();
       // تفريغ كامل بعد الحفظ: الطفل أيضًا، حتى لا تبقى بيانات على الشاشة
       _selectedChild = null;
       _filteredChildren = _children.take(30).toList();
@@ -1787,6 +1867,291 @@ Widget _buildGroupExpansionTile(String group, int index) {
   );
 }
 
+  // ═══════════════════════════════════════════════════════════════
+  // 📦 بيع المخزون: ربط النوع بالصنف، المتاح، وقاعدة أول مرة مجانًا
+  // ═══════════════════════════════════════════════════════════════
+
+  Future<void> _loadInvItems() async {
+    try {
+      final items = await InventoryService.getItems();
+      if (mounted) {
+        setState(() => _invItems =
+            items.where((i) => i.isActive && i.kindId != null).toList());
+      }
+    } catch (_) {
+      // المخزون اختياري في هذه الشاشة — فشله لا يعطّل التحصيل العادي
+    }
+  }
+
+  InvItem? _itemForKind(int? kindId) {
+    if (kindId == null) return null;
+    for (final i in _invItems) {
+      if (i.kindId == kindId) return i;
+    }
+    return null;
+  }
+
+  void _onKindPicked(int kindId) {
+    setState(() {
+      _selectedKindId = kindId;
+      _saleItem = _itemForKind(kindId);
+      _saleVariantId = null;
+      _saleQty = 1;
+      _saleQtyCtrl.text = '1';
+      _freeEligible = false;
+      if (_saleItem != null) {
+        final actives = _saleItem!.variants.where((v) => v.isActive).toList();
+        if (actives.isNotEmpty) _saleVariantId = actives.first.id;
+        _unitPriceController.text =
+            _saleItem!.price > 0 ? _saleItem!.price.toStringAsFixed(0) : '';
+      }
+    });
+    _refreshVariantStock();
+    _checkFreeFirst();
+    _syncSaleAmount();
+  }
+
+  Future<void> _refreshVariantStock() async {
+    if (_saleItem == null || _selectedBranchId == null) return;
+    try {
+      final stock = await InventoryService.getStock(
+          branchId: _selectedBranchId, includeZero: true);
+      if (!mounted) return;
+      setState(() {
+        _variantStock = {for (final r in stock.rows) r.variantId: r.qty};
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _checkFreeFirst() async {
+    final item = _saleItem;
+    final child = _selectedChild;
+    if (item == null || !item.freeFirst || child == null) {
+      if (_freeEligible) setState(() => _freeEligible = false);
+      return;
+    }
+    try {
+      final ok = await InventoryService.freeFirstCheck(
+          item.id, (child['ID_Child'] as num).toInt());
+      if (!mounted) return;
+      setState(() => _freeEligible = ok);
+      _syncSaleAmount();
+    } catch (_) {}
+  }
+
+  void _syncSaleAmount() {
+    if (_saleItem == null) return;
+    if (_freeEligible) {
+      _amountController.text = '0';
+      return;
+    }
+    final price = double.tryParse(_unitPriceController.text) ?? 0;
+    if (price > 0) {
+      _amountController.text = (price * _saleQty).toStringAsFixed(0);
+    }
+  }
+
+  Widget _buildSaleSection() {
+    final item = _saleItem!;
+    final actives = item.variants.where((v) => v.isActive).toList();
+    final available =
+        _saleVariantId != null ? (_variantStock[_saleVariantId] ?? 0) : 0;
+    final overStock = _saleVariantId != null && _saleQty > available;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0D9488).withOpacity(_isDark ? 0.12 : 0.06),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF0D9488).withOpacity(0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.inventory_2_rounded,
+                  color: Color(0xFF0D9488), size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'بيع من المخزون — ${item.name}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: Color(0xFF0F766E)),
+                ),
+              ),
+              if (_freeEligible)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Text('مجاني — أول مرة لهذا الطفل',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: actives.map((v) {
+              final selected = _saleVariantId == v.id;
+              final qtyHere = _variantStock[v.id] ?? 0;
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  setState(() => _saleVariantId = v.id);
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? const Color(0xFF0D9488)
+                        : (_isDark ? Colors.grey[800] : Colors.white),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: selected
+                          ? const Color(0xFF0D9488)
+                          : (_isDark ? Colors.grey[700]! : Colors.grey[300]!),
+                    ),
+                  ),
+                  child: Text(
+                    '${v.label} • متاح $qtyHere',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? Colors.white
+                          : (_isDark ? Colors.white70 : Colors.black87),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Text('الكمية',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 12),
+              IconButton(
+                onPressed: _saleQty > 1
+                    ? () => setState(() => _setSaleQty(_saleQty - 1))
+                    : null,
+                icon: const Icon(Icons.remove_circle_outline_rounded),
+              ),
+              SizedBox(
+                width: 86,
+                child: TextField(
+                  controller: _saleQtyCtrl,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.bold),
+                  decoration: const InputDecoration(
+                      isDense: true, border: OutlineInputBorder()),
+                  onChanged: (v) {
+                    final n = int.tryParse(v);
+                    if (n != null && n > 0) {
+                      setState(() {
+                        _saleQty = n;
+                        _syncSaleAmount();
+                      });
+                    }
+                  },
+                  onTapOutside: (_) {
+                    if (_saleQtyCtrl.text.isEmpty ||
+                        (int.tryParse(_saleQtyCtrl.text) ?? 0) < 1) {
+                      _saleQtyCtrl.text = '$_saleQty';
+                    }
+                  },
+                ),
+              ),
+              IconButton(
+                onPressed: () => setState(() => _setSaleQty(_saleQty + 1)),
+                icon: const Icon(Icons.add_circle_outline_rounded),
+              ),
+              const Spacer(),
+              SizedBox(
+                width: 110,
+                child: TextField(
+                  controller: _unitPriceController,
+                  enabled: !_freeEligible,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'سعر الوحدة',
+                    suffixText: 'ج.م',
+                    isDense: true,
+                  ),
+                  onChanged: (_) => _syncSaleAmount(),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ListenableBuilder(
+            listenable:
+                Listenable.merge([_amountController, _unitPriceController]),
+            builder: (context, _) {
+              final price = double.tryParse(_unitPriceController.text) ?? 0;
+              final total = price * _saleQty;
+              final paid = _freeEligible
+                  ? 0.0
+                  : (double.tryParse(_amountController.text) ?? 0);
+              final rest = total - paid;
+              if (_freeEligible) {
+                return const Text('مجاني بالكامل لهذا الطفل',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF059669)));
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('إجمالي الثمن: ${total.toStringAsFixed(0)} ج.م',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 2),
+                  Text(
+                    rest > 0
+                        ? 'الباقي على الطفل: ${rest.toStringAsFixed(0)} ج.م — يُسجَّل دينًا ويظهر في «مستحقات الأصناف»'
+                        : 'مدفوع بالكامل — لا باقي على الطفل',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: rest > 0
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFF059669)),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (overStock)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'تنبيه: المتاح في هذا الفرع $available فقط — سيُرفض الحفظ إن لم تُخفّض الكمية',
+                style: const TextStyle(color: Color(0xFFEF4444), fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
 Widget _buildKindListTile(
   Map<String, dynamic> kind,
   int index,
@@ -1809,7 +2174,7 @@ Widget _buildKindListTile(
     child: GestureDetector(
       onTap: () {
         HapticFeedback.lightImpact();
-        setState(() => _selectedKindId = kind['ID']);
+        _onKindPicked((kind['ID'] as num).toInt());
       },
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -1971,6 +2336,7 @@ Widget _buildKindListTile(
             }).toList(),
             onChanged: (value) {
               setState(() => _selectedBranchId = value);
+              _refreshVariantStock();
             },
           ),
           const SizedBox(height: 16),
@@ -2035,10 +2401,16 @@ Widget _buildKindListTile(
           ),
           const SizedBox(height: 16),
 
-          // المبلغ
+          // 📦 قسم بيع المخزون (يظهر عند ارتباط النوع بصنف)
+          if (_saleItem != null) ...[
+            _buildSaleSection(),
+            const SizedBox(height: 16),
+          ],
+
+          // المبلغ (مع بيع صنف يصبح هو «المدفوع الآن» والباقي دين على الطفل)
           _buildTextField(
             controller: _amountController,
-            label: 'المبلغ',
+            label: _saleItem != null ? 'المدفوع الآن' : 'المبلغ',
             icon: Icons.attach_money_rounded,
             suffix: 'ج.م',
             keyboardType:
