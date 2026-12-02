@@ -691,27 +691,20 @@ class AppSections {
   // ═══════════════════════════════════════════════════════════════
   // ⚡ الوصول السريع (Quick Actions)
   // ═══════════════════════════════════════════════════════════════
+  // الافتراضية: الأكثر استخدامًا يوميًا (بحث الأطفال وإضافتهم مدمجان في «الأطفال»)
   static const List<QuickAction> quickActions = [
     QuickAction(
-      id: 'search_child',
-      title: 'بحث',
-      icon: Icons.search_rounded,
-      formName:'frm_Child',
-      //formName: 'frm_FullSearch',
-      gradient: [Color(0xFFFF6B6B), Color(0xFFFF8E53)],
+      id: 'children_hub',
+      title: 'الأطفال',
+      icon: Icons.child_care_rounded,
+      formName: 'frm_Child',
+      gradient: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
     ),
     QuickAction(
-      id: 'add_child',
-      title: 'طفل جديد',
-      icon: Icons.person_add_rounded,
-      formName: 'frm_ChildNew',
-      gradient: [Color(0xFF4FACFE), Color(0xFF00F2FE)],
-    ),
-    QuickAction(
-      id: 'attendance',
-      title: 'الحضور',
-      icon: Icons.fingerprint_rounded,
-      formName: 'frm_absenseEmp',
+      id: 'add_income',
+      title: 'إيراد',
+      icon: Icons.add_circle_rounded,
+      formName: 'frm_income',
       gradient: [Color(0xFF10B981), Color(0xFF059669)],
     ),
     QuickAction(
@@ -722,25 +715,51 @@ class AppSections {
       gradient: [Color(0xFFEF4444), Color(0xFFF87171)],
     ),
     QuickAction(
-      id: 'add_income',
-      title: 'إيراد',
-      icon: Icons.add_circle_rounded,
-      formName: 'frm_income',
-      gradient: [Color(0xFF10B981), Color(0xFF34D399)],
+      id: 'debts',
+      title: 'المديونيات',
+      icon: Icons.account_balance_wallet_rounded,
+      formName: 'frm_PaymentCHildAll',
+      gradient: [Color(0xFFF59E0B), Color(0xFFD97706)],
     ),
     QuickAction(
-      id: 'reports',
-      title: 'التقارير',
-      icon: Icons.analytics_rounded,
-      formName: 'frm_administrator',
-      gradient: [Color(0xFF8B5CF6), Color(0xFFA855F7)],
+      id: 'attendance',
+      title: 'الحضور',
+      icon: Icons.fingerprint_rounded,
+      formName: 'frm_absenseEmp',
+      gradient: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+    ),
+    QuickAction(
+      id: 'children_review',
+      title: 'مراجعة الأطفال',
+      icon: Icons.fact_check_rounded,
+      formName: 'frm_ChildrenReview',
+      gradient: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+    ),
+    QuickAction(
+      id: 'stock',
+      title: 'المخزون',
+      icon: Icons.inventory_2_rounded,
+      formName: 'frm_Stock',
+      gradient: [Color(0xFF0D9488), Color(0xFF0F766E)],
     ),
     QuickAction(
       id: 'employees',
       title: 'الموظفين',
       icon: Icons.groups_rounded,
       formName: 'Employee List',
-      gradient: [Color(0xFF06B6D4), Color(0xFF22D3EE)],
+      gradient: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
+    ),
+  ];
+
+  // المجموعة الكاملة القابلة للاختيار في تخصيص الوصول السريع
+  static const List<QuickAction> allQuickActions = [
+    ...quickActions,
+    QuickAction(
+      id: 'add_child',
+      title: 'طفل جديد',
+      icon: Icons.person_add_rounded,
+      formName: 'frm_ChildNew',
+      gradient: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
     ),
     QuickAction(
       id: 'salary',
@@ -748,6 +767,13 @@ class AppSections {
       icon: Icons.payments_rounded,
       formName: 'frm_salary',
       gradient: [Color(0xFFF59E0B), Color(0xFFFBBF24)],
+    ),
+    QuickAction(
+      id: 'reports',
+      title: 'التقارير',
+      icon: Icons.analytics_rounded,
+      formName: 'frm_administrator',
+      gradient: [Color(0xFF8B5CF6), Color(0xFFA855F7)],
     ),
   ];
 }

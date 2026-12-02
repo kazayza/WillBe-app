@@ -1,0 +1,418 @@
+--- a/lib/screens/home_screen.dart
++++ b/lib/screens/home_screen.dart
+@@ -269,22 +269,6 @@
+   // Helper Methods
+   // ═══════════════════════════════════════════════════════════════════════════
+ 
+-  String _getGreeting() {
+-    final hour = DateTime.now().hour;
+-    if (hour < 12) return "صباح الخير";
+-    if (hour < 17) return "مساء الخير";
+-    if (hour < 21) return "مساء النور";
+-    return "مساء الخير";
+-  }
+-
+-  String _getGreetingEmoji() {
+-    final hour = DateTime.now().hour;
+-    if (hour < 12) return "☀️";
+-    if (hour < 17) return "🌤️";
+-    if (hour < 21) return "🌅";
+-    return "🌙";
+-  }
+-
+   String _getTodayDate() {
+     final now = DateTime.now();
+     final days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+@@ -371,11 +355,7 @@
+                           child: Column(
+                             crossAxisAlignment: CrossAxisAlignment.start,
+                             children: [
+-                              const SizedBox(height: 24),
+-
+-                              // 1️⃣ Welcome Card
+-                              _buildWelcomeCard(user, isDark),
+-                              const SizedBox(height: 24),
++                              const SizedBox(height: 20),
+ 
+                               // 🕐 بطاقة الحضور — أمام الموظف فور فتح التطبيق
+                               if (user?.empId != null) ...[
+@@ -423,7 +403,7 @@
+ 
+   Widget _buildSliverAppBar(dynamic user, bool isDark, ThemeProvider themeProvider) {
+     return SliverAppBar(
+-      expandedHeight: 140,
++      expandedHeight: 150,
+       floating: true,
+       pinned: true,
+       elevation: 0,
+@@ -471,33 +451,48 @@
+                 ),
+               ),
+ 
+-              // Content
++              // شعار الحضانة — علامة مائية فاتحة، مقصوص بدائرة
++              // حتى لا تظهر حواف المربع (الملف بخلفية صلبة)
+               Positioned(
+-                bottom: 20,
++                left: -38,
++                top: -28,
++                child: Opacity(
++                  opacity: 0.13,
++                  child: ClipOval(
++                    child: Image.asset(
++                      'assets/images/logo.png',
++                      width: 185,
++                      height: 185,
++                      fit: BoxFit.cover,
++                    ),
++                  ),
++                ),
++              ),
++
++              // Content — صورة المستخدم واسمه واسم الحضانة
++              Positioned(
++                bottom: 18,
+                 left: 20,
+                 right: 20,
+                 child: Row(
+                   children: [
+-                    // Logo
++                    // Avatar with gradient border
+                     Container(
+-                      padding: const EdgeInsets.all(12),
++                      padding: const EdgeInsets.all(2.5),
+                       decoration: BoxDecoration(
+-                        color: Colors.white.withOpacity(0.2),
+-                        borderRadius: BorderRadius.circular(16),
+-                        border: Border.all(
+-                          color: Colors.white.withOpacity(0.3),
+-                          width: 1,
++                        gradient: const LinearGradient(
++                          colors: [Colors.white, Color(0xFFEC4899)],
+                         ),
++                        borderRadius: BorderRadius.circular(19),
+                       ),
+-                      child: const Icon(
+-                        Icons.school_rounded,
+-                        color: Colors.white,
+-                        size: 28,
++                      child: HomeUserAvatar(
++                        empId: user?.empId,
++                        fullName: user?.fullName ?? "مستخدم",
++                        isDark: isDark,
+                       ),
+                     ),
+-                    const SizedBox(width: 14),
++                    const SizedBox(width: 13),
+ 
+-                    // Title & Date
+                     Expanded(
+                       child: Column(
+                         crossAxisAlignment: CrossAxisAlignment.start,
+@@ -506,41 +501,88 @@
+                           const Text(
+                             "Will Be Kindergarten",
+                             style: TextStyle(
++                              color: Colors.white70,
++                              fontSize: 12,
++                              fontWeight: FontWeight.w500,
++                              letterSpacing: 0.4,
++                            ),
++                          ),
++                          const SizedBox(height: 2),
++                          Text(
++                            user?.fullName ?? "مستخدم",
++                            style: const TextStyle(
+                               color: Colors.white,
+-                              fontSize: 20,
++                              fontSize: 19,
+                               fontWeight: FontWeight.bold,
+-                              letterSpacing: 0.5,
+                             ),
++                            overflow: TextOverflow.ellipsis,
+                           ),
+-                          const SizedBox(height: 6),
+-                          Container(
+-                            padding: const EdgeInsets.symmetric(
+-                              horizontal: 10,
+-                              vertical: 4,
+-                            ),
+-                            decoration: BoxDecoration(
+-                              color: Colors.white.withOpacity(0.2),
+-                              borderRadius: BorderRadius.circular(20),
+-                            ),
+-                            child: Row(
+-                              mainAxisSize: MainAxisSize.min,
+-                              children: [
+-                                const Icon(
+-                                  Icons.calendar_today_rounded,
+-                                  color: Colors.white,
+-                                  size: 12,
++                          const SizedBox(height: 7),
++                          Row(
++                            children: [
++                              // Role Badge — زجاجي
++                              Container(
++                                padding: const EdgeInsets.symmetric(
++                                  horizontal: 9,
++                                  vertical: 3.5,
+                                 ),
+-                                const SizedBox(width: 6),
+-                                Text(
+-                                  _getTodayDate(),
+-                                  style: const TextStyle(
+-                                    color: Colors.white,
+-                                    fontSize: 11,
+-                                    fontWeight: FontWeight.w500,
+-                                  ),
++                                decoration: BoxDecoration(
++                                  color: Colors.white.withOpacity(0.22),
++                                  borderRadius: BorderRadius.circular(14),
+                                 ),
+-                              ],
+-                            ),
++                                child: Row(
++                                  mainAxisSize: MainAxisSize.min,
++                                  children: [
++                                    const Icon(
++                                      Icons.verified_rounded,
++                                      color: Colors.white,
++                                      size: 12,
++                                    ),
++                                    const SizedBox(width: 4),
++                                    Text(
++                                      user?.role ?? "مستخدم",
++                                      style: const TextStyle(
++                                        color: Colors.white,
++                                        fontSize: 10.5,
++                                        fontWeight: FontWeight.w600,
++                                      ),
++                                    ),
++                                  ],
++                                ),
++                              ),
++                              const SizedBox(width: 7),
++
++                              // Date — زجاجي
++                              Container(
++                                padding: const EdgeInsets.symmetric(
++                                  horizontal: 9,
++                                  vertical: 3.5,
++                                ),
++                                decoration: BoxDecoration(
++                                  color: Colors.white.withOpacity(0.22),
++                                  borderRadius: BorderRadius.circular(14),
++                                ),
++                                child: Row(
++                                  mainAxisSize: MainAxisSize.min,
++                                  children: [
++                                    const Icon(
++                                      Icons.calendar_today_rounded,
++                                      color: Colors.white,
++                                      size: 11,
++                                    ),
++                                    const SizedBox(width: 4),
++                                    Text(
++                                      _getTodayDate(),
++                                      style: const TextStyle(
++                                        color: Colors.white,
++                                        fontSize: 10.5,
++                                        fontWeight: FontWeight.w500,
++                                      ),
++                                    ),
++                                  ],
++                                ),
++                              ),
++                            ],
+                           ),
+                         ],
+                       ),
+@@ -655,188 +697,6 @@
+   // 👋 WELCOME CARD
+   // ═══════════════════════════════════════════════════════════════════════════
+ 
+-  Widget _buildWelcomeCard(dynamic user, bool isDark) {
+-    return Container(
+-      padding: const EdgeInsets.all(20),
+-      decoration: BoxDecoration(
+-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+-        borderRadius: BorderRadius.circular(24),
+-        boxShadow: [
+-          BoxShadow(
+-            color: isDark
+-                ? Colors.black.withOpacity(0.3)
+-                : const Color(0xFF6366F1).withOpacity(0.08),
+-            blurRadius: 20,
+-            offset: const Offset(0, 8),
+-          ),
+-        ],
+-      ),
+-      child: Row(
+-        children: [
+-          // Avatar with gradient border
+-          Container(
+-            padding: const EdgeInsets.all(3),
+-            decoration: BoxDecoration(
+-              gradient: const LinearGradient(
+-                colors: [Color(0xFF6366F1), Color(0xFFEC4899)],
+-              ),
+-              borderRadius: BorderRadius.circular(20),
+-            ),
+-            child: HomeUserAvatar(
+-              empId: user?.empId,
+-              fullName: user?.fullName ?? "مستخدم",
+-              isDark: isDark,
+-            ),
+-          ),
+-          const SizedBox(width: 16),
+-
+-          // Info
+-          Expanded(
+-            child: Column(
+-              crossAxisAlignment: CrossAxisAlignment.start,
+-              children: [
+-                Row(
+-                  children: [
+-                    Text(
+-                      _getGreeting(),
+-                      style: TextStyle(
+-                        fontSize: 14,
+-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+-                      ),
+-                    ),
+-                    const SizedBox(width: 4),
+-                    Text(
+-                      _getGreetingEmoji(),
+-                      style: const TextStyle(fontSize: 16),
+-                    ),
+-                  ],
+-                ),
+-                const SizedBox(height: 4),
+-                Text(
+-                  user?.fullName ?? "مستخدم",
+-                  style: TextStyle(
+-                    fontSize: 18,
+-                    fontWeight: FontWeight.bold,
+-                    color: isDark ? Colors.white : Colors.black87,
+-                  ),
+-                  overflow: TextOverflow.ellipsis,
+-                ),
+-                const SizedBox(height: 8),
+-
+-                // Role Badge
+-                Container(
+-                  padding: const EdgeInsets.symmetric(
+-                    horizontal: 12,
+-                    vertical: 5,
+-                  ),
+-                  decoration: BoxDecoration(
+-                    gradient: const LinearGradient(
+-                      colors: [Color(0xFF10B981), Color(0xFF059669)],
+-                    ),
+-                    borderRadius: BorderRadius.circular(20),
+-                    boxShadow: [
+-                      BoxShadow(
+-                        color: const Color(0xFF10B981).withOpacity(0.3),
+-                        blurRadius: 8,
+-                        offset: const Offset(0, 2),
+-                      ),
+-                    ],
+-                  ),
+-                  child: Row(
+-                    mainAxisSize: MainAxisSize.min,
+-                    children: [
+-                      const Icon(
+-                        Icons.verified_rounded,
+-                        color: Colors.white,
+-                        size: 14,
+-                      ),
+-                      const SizedBox(width: 6),
+-                      Text(
+-                        user?.role ?? "مستخدم",
+-                        style: const TextStyle(
+-                          fontSize: 12,
+-                          color: Colors.white,
+-                          fontWeight: FontWeight.w600,
+-                        ),
+-                      ),
+-                    ],
+-                  ),
+-                ),
+-              ],
+-            ),
+-          ),
+-
+-          // Tasks Button
+-          if (_pendingTasksCount > 0)
+-            GestureDetector(
+-              onTap: () {
+-      HapticFeedback.lightImpact();
+-      Navigator.push(
+-        context,
+-        MaterialPageRoute(builder: (context) => const TasksListScreen()),
+-      );
+-    },
+-              child: Container(
+-                padding: const EdgeInsets.all(14),
+-                decoration: BoxDecoration(
+-                  color: const Color(0xFF6366F1).withOpacity(0.1),
+-                  borderRadius: BorderRadius.circular(16),
+-                ),
+-                child: Column(
+-                  children: [
+-                    Stack(
+-                      clipBehavior: Clip.none,
+-                      children: [
+-                        Icon(
+-                          Icons.task_alt_rounded,
+-                          color: isDark
+-                              ? const Color(0xFF818CF8)
+-                              : const Color(0xFF6366F1),
+-                          size: 24,
+-                        ),
+-                        Positioned(
+-                          right: -8,
+-                          top: -8,
+-                          child: Container(
+-                            padding: const EdgeInsets.all(4),
+-                            decoration: const BoxDecoration(
+-                              gradient: LinearGradient(
+-                                colors: [Color(0xFFEF4444), Color(0xFFDC2626)],
+-                              ),
+-                              shape: BoxShape.circle,
+-                            ),
+-                            child: Text(
+-                              _pendingTasksCount > 9
+-                                  ? '9+'
+-                                  : _pendingTasksCount.toString(),
+-                              style: const TextStyle(
+-                                color: Colors.white,
+-                                fontSize: 9,
+-                                fontWeight: FontWeight.bold,
+-                              ),
+-                            ),
+-                          ),
+-                        ),
+-                      ],
+-                    ),
+-                    const SizedBox(height: 6),
+-                    Text(
+-                      "مهامي",
+-                      style: TextStyle(
+-                        fontSize: 10,
+-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+-                        fontWeight: FontWeight.w500,
+-                      ),
+-                    ),
+-                  ],
+-                ),
+-              ),
+-            ),
+-        ],
+-      ),
+-    );
+-  }
+-
+   // ═══════════════════════════════════════════════════════════════════════════
+   // 📊 STATS SECTION
+   // ═══════════════════════════════════════════════════════════════════════════

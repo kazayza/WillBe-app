@@ -5,6 +5,8 @@ import '../providers/children_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
+import 'child_transfer_screen.dart';
+import 'child_details_screen.dart';
 
 class ChildFormScreen extends StatefulWidget {
   final int? childId;
@@ -21,6 +23,12 @@ class _ChildFormScreenState extends State<ChildFormScreen>
 
   // Controllers
   final _nameController = TextEditingController();
+  // عقد تركيز لفحص التكرار عند مغادرة الحقل
+  final _nameFocus = FocusNode();
+  final _nameEnFocus = FocusNode();
+  final _nidFocus = FocusNode();
+  String _lastDupSignature = '';
+  bool _dupDialogOpen = false;
   final _nameEnController = TextEditingController();
   final _nationalIdController = TextEditingController();
   final _birthDateController = TextEditingController();
@@ -60,6 +68,12 @@ class _ChildFormScreenState extends State<ChildFormScreen>
     super.initState();
     _setupAnimation();
     _initData();
+    // فحص التكرار عند مغادرة أي من الحقول الثلاثة
+    for (final node in [_nameFocus, _nameEnFocus, _nidFocus]) {
+      node.addListener(() {
+        if (!node.hasFocus) _checkDuplicateOnBlur();
+      });
+    }
   }
 
   void _setupAnimation() {
@@ -152,6 +166,38 @@ class _ChildFormScreenState extends State<ChildFormScreen>
           _isLoading = false;
         });
       }
+    }
+  }
+
+  // 🔀 فتح شاشة تحويل الفرع، وبعد النجاح إعادة تحميل بيانات الطفل
+  Future<void> _openTransferScreen() async {
+    final provider = Provider.of<ChildrenProvider>(context, listen: false);
+    String branchName = '';
+    for (final b in provider.branches) {
+      if (b['IDbranch'] == _selectedBranch) {
+        branchName = b['branchName']?.toString() ?? '';
+        break;
+      }
+    }
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChildTransferScreen(
+          childId: widget.childId!,
+          childName: _nameController.text.trim(),
+          currentBranchId: _selectedBranch,
+          currentBranchName: branchName,
+        ),
+      ),
+    );
+    if (result == true && mounted) {
+      _initData();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم تحويل الطفل إلى الفرع الجديد بنجاح'),
+          backgroundColor: Colors.green,
+        ),
+      );
     }
   }
 
@@ -324,6 +370,9 @@ void _onNameChanged(String val) {
     
     
     _animationController.dispose();
+    _nameFocus.dispose();
+    _nameEnFocus.dispose();
+    _nidFocus.dispose();
     _nameController.dispose();
     _nameEnController.dispose();
     _nationalIdController.dispose();
@@ -447,6 +496,19 @@ void _onNameChanged(String val) {
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
+        if (isEdit)
+          IconButton(
+            tooltip: 'تحويل الطفل إلى فرع آخر',
+            icon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.swap_horiz_rounded, color: Colors.white, size: 20),
+            ),
+            onPressed: _openTransferScreen,
+          ),
         if (isEdit)
           IconButton(
             icon: Container(
@@ -832,6 +894,7 @@ List<Widget> _buildBasicDataSection(ChildrenProvider provider, bool isDark) {
     // 1. الاسم
 _buildModernTextField(
   controller: _nameController,
+  focusNode: _nameFocus,
   label: "الاسم رباعي (عربي)",
   icon: Icons.person_rounded,
   isDark: isDark,
@@ -844,6 +907,7 @@ _buildModernTextField(
     // 2. الاسم الإنجليزي
     _buildModernTextField(
   controller: _nameEnController,
+  focusNode: _nameEnFocus,
   label: "الاسم (إنجليزي)",
   icon: Icons.language_rounded,
   isDark: isDark,
@@ -866,6 +930,7 @@ _buildModernTextField(
     // 3. الرقم القومي (اختياري — ولو اتدخل لازم يكون 14 رقم)
     _buildModernTextField(
       controller: _nationalIdController,
+      focusNode: _nidFocus,
       label: "الرقم القومي (اختياري)",
       icon: Icons.badge_rounded,
       isDark: isDark,
@@ -1043,6 +1108,137 @@ _buildModernTextField(
         maxLines: 3,
       ),
     ];
+  }
+
+  // ═══ فحص التكرار عند مغادرة الحقل ═══
+  // يطابق بالرقم القومي أو الاسم العربي أو الإنجليزي (نفس قواعد شاشة المكررات)
+  // تنبيه فقط دون منع الحفظ: تشابه الأسماء قد يكون لطفلين مختلفين فعلًا
+  Future<void> _checkDuplicateOnBlur() async {
+    // أثناء الحفظ لا تُظهر حوار التكرار — زر الحفظ نفسه يُفقد الحقل تركيزه
+    if (_isSaving) return;
+    final nid = _nationalIdController.text.trim();
+    final nameAr = _nameController.text.trim();
+    final nameEn = _nameEnController.text.trim();
+    final nidOk = nid.replaceAll(RegExp(r'\D'), '').length == 14;
+    final arOk = nameAr.length >= 5;
+    final enOk = nameEn.length >= 5;
+    if (!nidOk && !arOk && !enOk) return;
+    final signature =
+        '${nidOk ? nid : ''}|${arOk ? nameAr : ''}|${enOk ? nameEn : ''}';
+    if (signature == _lastDupSignature || _dupDialogOpen) return;
+    final matches = await ApiService.checkChildDuplicate(
+      nationalId: nidOk ? nid : null,
+      nameAr: arOk ? nameAr : null,
+      nameEn: enOk ? nameEn : null,
+      excludeId: widget.childId,
+    );
+    if (!mounted) return;
+    _lastDupSignature = signature;
+    if (matches.isEmpty) return;
+    _dupDialogOpen = true;
+    await _showDuplicateDialog(matches);
+    _dupDialogOpen = false;
+  }
+
+  String _dupReasonText(dynamic reasons) {
+    final r = (reasons as List?)?.map((e) => e.toString()).toList() ?? [];
+    final parts = <String>[];
+    if (r.contains('nationalId')) parts.add('نفس الرقم القومي');
+    if (r.contains('nameAr')) parts.add('نفس الاسم بالعربية');
+    if (r.contains('nameEn')) parts.add('نفس الاسم بالإنجليزية');
+    return parts.join(' + ');
+  }
+
+  Future<void> _showDuplicateDialog(List<dynamic> matches) async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Color(0xFFF59E0B)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'بيانات مشابهة لطفل موجود',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'وجدنا طفلًا مسجلًا بنفس البيانات. راجع قبل المتابعة حتى لا يتكرر التسجيل:',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              ...matches.map((m) {
+                final map = Map<String, dynamic>.from(m as Map);
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withOpacity(0.07),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              map['fullNameArabic'] ?? '',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${_dupReasonText(map['reasons'])}${map['branchName'] != null ? ' — ${map['branchName']}' : ''}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.grey[600],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ChildDetailsScreen(
+                                childId: map['id'] as int,
+                                childName: map['fullNameArabic'] ?? '',
+                              ),
+                            ),
+                          );
+                        },
+                        child: const Text('فتح الطفل'),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('متابعة الإضافة'),
+          ),
+        ],
+      ),
+    );
   }
 
   // 🔤 Modern Text Field

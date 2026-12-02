@@ -6,6 +6,7 @@ import '../models/child_review_model.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import 'child_form_screen.dart';
+import 'duplicate_children_screen.dart';
 
 /// ═══════════════════════════════════════════════════════════════
 /// 🚨 شاشة "الأطفال محتاجين مراجعة للبيانات"
@@ -83,6 +84,8 @@ class _ChildrenReviewScreenState extends State<ChildrenReviewScreen>
       _children.where((c) => c.missingNationalID).length;
   int get _missingBirthDateCount =>
       _children.where((c) => c.missingBirthDate).length;
+  int get _missingClassCount =>
+      _children.where((c) => c.missingClass).length;
 
   // ─────────────── الفلترة + البحث ───────────────
   List<ChildReviewItem> get _filtered {
@@ -93,6 +96,7 @@ class _ChildrenReviewScreenState extends State<ChildrenReviewScreen>
         ReviewFilter.invalidAge => c.invalidAge,
         ReviewFilter.missingNationalID => c.missingNationalID,
         ReviewFilter.missingBirthDate => c.missingBirthDate,
+        ReviewFilter.missingClass => c.missingClass,
       };
       if (!matchesFilter) return false;
 
@@ -148,10 +152,68 @@ class _ChildrenReviewScreenState extends State<ChildrenReviewScreen>
           : Column(
               children: [
                 _buildSummaryHeader(isDark),
+                _buildDuplicatesEntry(isDark),
                 _buildSearchAndFilters(isDark),
                 Expanded(child: _buildList(isDark)),
               ],
             ),
+    );
+  }
+
+  // ═══════════════ مدخل الأسماء المكررة ═══════════════
+  Widget _buildDuplicatesEntry(bool isDark) {
+    final card = isDark ? const Color(0xFF1B1B2E) : Colors.white;
+    final text = isDark ? Colors.white : const Color(0xFF1F2937);
+    final sub = isDark ? Colors.white54 : Colors.black54;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Material(
+        color: card,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () async {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => const DuplicateChildrenScreen()),
+            );
+            _loadData();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.people_alt_rounded,
+                      color: Color(0xFF6366F1), size: 21),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('الأسماء المكررة',
+                          style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              color: text)),
+                      Text('أطفال مسجلون أكثر من مرة — بالرقم القومي أو بالاسم',
+                          style: TextStyle(fontSize: 11.5, color: sub)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_left_rounded, color: Colors.grey),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -209,6 +271,7 @@ class _ChildrenReviewScreenState extends State<ChildrenReviewScreen>
               _miniStat('عمر خاطئ', _invalidAgeCount, const Color(0xFFFECACA)),
               _miniStat('بدون قومي', _missingNidCount, const Color(0xFFBFDBFE)),
               _miniStat('بدون ميلاد', _missingBirthDateCount, const Color(0xFFDDD6FE)),
+              _miniStat('بدون فصل', _missingClassCount, const Color(0xFFCCFBF1)),
             ],
           ),
         ],
@@ -291,6 +354,8 @@ class _ChildrenReviewScreenState extends State<ChildrenReviewScreen>
                     _missingNidCount, isDark, const Color(0xFF3B82F6)),
                 _filterChip(ReviewFilter.missingBirthDate, 'بدون ميلاد',
                     _missingBirthDateCount, isDark, const Color(0xFF8B5CF6)),
+                _filterChip(ReviewFilter.missingClass, 'بدون فصل',
+                    _missingClassCount, isDark, const Color(0xFF0D9488)),
               ],
             ),
           ),
@@ -525,6 +590,8 @@ class _ChildrenReviewScreenState extends State<ChildrenReviewScreen>
                 _issueBadge('بدون رقم قومي', const Color(0xFF3B82F6)),
               if (child.missingBirthDate)
                 _issueBadge('بدون تاريخ ميلاد', const Color(0xFF8B5CF6)),
+              if (child.missingClass)
+                _issueBadge('بدون فصل', const Color(0xFF0D9488)),
             ],
           ),
         ],

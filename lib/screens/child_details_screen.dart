@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_service.dart';
 import 'child_form_screen.dart';
+import 'child_audit_screen.dart';
+import 'child_transfer_screen.dart';
 import 'child_finance_screen.dart';
 import 'ChildAbsenceHistoryScreen.dart';
 import '../providers/classes_provider.dart';
@@ -60,6 +62,30 @@ class _ChildDetailsScreenState extends State<ChildDetailsScreen>
     ).animate(
       CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic),
     );
+  }
+
+  // 🔀 فتح شاشة تحويل الفرع، وبعد النجاح تحديث التفاصيل
+  Future<void> _openTransferScreen() async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChildTransferScreen(
+          childId: widget.childId,
+          childName: widget.childName,
+          currentBranchId: (_data['Branch'] as num?)?.toInt(),
+          currentBranchName: _data['branchName']?.toString() ?? '',
+        ),
+      ),
+    );
+    if (result == true && mounted) {
+      _fetchDetails();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم تحويل الطفل إلى الفرع الجديد بنجاح'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
   }
 
   void _fetchDetails() async {
@@ -379,6 +405,43 @@ _buildInfoCard(
         onPressed: () => Navigator.pop(context),
       ),
       actions: [
+        // سجل تعديلات الطفل — للأدمن فقط (من سجل مراجعة النظام)
+        if (Provider.of<AuthProvider>(context, listen: false).user?.isAdmin ??
+            false)
+          IconButton(
+            icon: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.history_rounded,
+                  color: Colors.white, size: 20),
+            ),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChildAuditScreen(
+                    childId: widget.childId,
+                    childName: _data['FullNameArabic'] ?? widget.childName,
+                  ),
+                ),
+              );
+            },
+          ),
+        // Transfer Button — تحويل الطفل إلى فرع آخر
+        IconButton(
+          icon: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.2),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(Icons.swap_horiz_rounded, color: Colors.white, size: 20),
+          ),
+          onPressed: _openTransferScreen,
+        ),
         // Edit Button
         IconButton(
           icon: Container(

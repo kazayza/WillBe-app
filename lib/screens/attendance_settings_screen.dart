@@ -272,16 +272,33 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
       appBar: AppBar(
         elevation: 0,
         foregroundColor: Colors.white,
+        toolbarHeight: 78,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.only(
+              bottomLeft: Radius.circular(30), bottomRight: Radius.circular(30)),
+        ),
         flexibleSpace: Container(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF4B5563), Color(0xFF6B7280)],
+              colors: [Color(0xFF475569), Color(0xFF1E293B)],
             ),
+            borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(30),
+                bottomRight: Radius.circular(30)),
           ),
         ),
-        title: const Text('إعدادات الحضور', style: TextStyle(fontSize: 16)),
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('إعدادات الحضور',
+                style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            Text('مواقع الفروع وساعات العمل والعطلات الرسمية',
+                style: TextStyle(fontSize: 11.5, color: Colors.white70)),
+          ],
+        ),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator(color: _navy))
@@ -294,7 +311,13 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: card,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6)),
+                    ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -493,7 +516,13 @@ class _AttendanceSettingsScreenState extends State<AttendanceSettingsScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: card,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6)),
+                    ],
                   ),
                   child: Column(
                     children: [

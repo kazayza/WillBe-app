@@ -1,0 +1,147 @@
+--- a/lib/screens/children_list_screen.dart
++++ b/lib/screens/children_list_screen.dart
+@@ -814,71 +814,52 @@
+                             ),
+                             const SizedBox(height: 8),
+ 
+-                            // الرقم القومي
++                            // الفرع — شارة ملوّنة (معلومة مسح سريعة)
+                             Row(
+                               children: [
+-                                Container(
+-                                  padding: const EdgeInsets.symmetric(
+-                                    horizontal: 10,
+-                                    vertical: 4,
+-                                  ),
+-                                  decoration: BoxDecoration(
+-                                    color: Colors.grey.withOpacity(0.1),
+-                                    borderRadius: BorderRadius.circular(8),
+-                                  ),
+-                                  child: Row(
+-                                    mainAxisSize: MainAxisSize.min,
+-                                    children: [
+-                                      Icon(
+-                                        Icons.badge_outlined,
+-                                        size: 14,
+-                                        color: Colors.grey[600],
+-                                      ),
+-                                      const SizedBox(width: 4),
+-                                      Text(
+-                                        child.nationalID?.toString() ?? '---',
+-                                        style: TextStyle(
+-                                          fontSize: 12,
+-                                          color: Colors.grey[600],
+-                                        ),
+-                                      ),
+-                                    ],
+-                                  ),
+-                                ),
+                                 if (child.branchName != null &&
+-                                    child.branchName!.isNotEmpty) ...[
+-                                  const SizedBox(width: 6),
+-                                  Container(
+-                                    padding: const EdgeInsets.symmetric(
+-                                      horizontal: 10,
+-                                      vertical: 4,
+-                                    ),
+-                                    decoration: BoxDecoration(
+-                                      color: cardColor.withOpacity(0.1),
+-                                      borderRadius: BorderRadius.circular(8),
+-                                    ),
+-                                    child: Row(
+-                                      mainAxisSize: MainAxisSize.min,
+-                                      children: [
+-                                        const Icon(
+-                                          Icons.business_rounded,
+-                                          size: 14,
+-                                          color: cardColor,
++                                    child.branchName!.isNotEmpty)
++                                  Expanded(
++                                    child: Align(
++                                      alignment: AlignmentDirectional.centerStart,
++                                      child: Container(
++                                        padding: const EdgeInsets.symmetric(
++                                          horizontal: 10,
++                                          vertical: 4,
+                                         ),
+-                                        const SizedBox(width: 4),
+-                                        Text(
+-                                          child.branchName!,
+-                                          style: const TextStyle(
+-                                            fontSize: 12,
+-                                            fontWeight: FontWeight.w600,
+-                                            color: cardColor,
+-                                          ),
++                                        decoration: BoxDecoration(
++                                          color: cardColor.withOpacity(0.1),
++                                          borderRadius: BorderRadius.circular(8),
+                                         ),
+-                                      ],
++                                        child: Row(
++                                          mainAxisSize: MainAxisSize.min,
++                                          children: [
++                                            const Icon(
++                                              Icons.business_rounded,
++                                              size: 14,
++                                              color: cardColor,
++                                            ),
++                                            const SizedBox(width: 4),
++                                            Flexible(
++                                              child: Text(
++                                                child.branchName!,
++                                                style: const TextStyle(
++                                                  fontSize: 12,
++                                                  fontWeight: FontWeight.w600,
++                                                  color: cardColor,
++                                                ),
++                                                maxLines: 1,
++                                                overflow:
++                                                    TextOverflow.ellipsis,
++                                              ),
++                                            ),
++                                          ],
++                                        ),
++                                      ),
+                                     ),
+-                                  ),
+-                                ],
+-                                const Spacer(),
++                                  )
++                                else
++                                  const Spacer(),
+                                 // Swipe hint - يظهر فقط لو عنده صلاحية
+                                 if (canEdit || canDelete)
+                                   Icon(
+@@ -888,6 +869,32 @@
+                                   ),
+                               ],
+                             ),
++                            const SizedBox(height: 6),
++
++                            // الرقم القومي — سطر هادئ بلا خلفية (بيانات مرجعية
++                            // لا تحتاج بروز الشارة، حتى لا يزحم الكارت)
++                            Row(
++                              children: [
++                                Icon(
++                                  Icons.badge_outlined,
++                                  size: 13,
++                                  color: Colors.grey[500],
++                                ),
++                                const SizedBox(width: 4),
++                                Flexible(
++                                  child: Text(
++                                    child.nationalID?.toString() ??
++                                        'لا يوجد رقم قومي',
++                                    style: TextStyle(
++                                      fontSize: 11.5,
++                                      color: Colors.grey[600],
++                                    ),
++                                    maxLines: 1,
++                                    overflow: TextOverflow.ellipsis,
++                                  ),
++                                ),
++                              ],
++                            ),
+                           ],
+                         ),
+                       ),

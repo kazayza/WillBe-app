@@ -25,6 +25,10 @@ import 'tasks_list_screen.dart';
 import 'add_expense_screen.dart';
 import 'general_income_screen.dart';
 import 'payroll_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'debts_screen.dart';
+import 'children_review_screen.dart';
+import 'stock_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -59,13 +63,37 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
   bool _isScrolled = false;
 
+  // نظرة سريعة: تمرير أفقي + مؤشر النقاط
+  final PageController _statsPageController = PageController();
+  final ValueNotifier<int> _statsDotNotifier = ValueNotifier<int>(0);
+
+  // الوصول السريع: اختيار المستخدم المحفوظ (معرّفات الإجراءات بالترتيب)
+  List<String>? _quickIds;
+
   @override
   void initState() {
     super.initState();
     _setupAnimations();
     _setupScrollListener();
+    _loadQuickIds();
     _loadAllData();
     _loadUnreadNotificationsCount();
+  }
+
+  Future<void> _loadQuickIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList('qa_ids_v1');
+      if (saved != null && mounted) setState(() => _quickIds = saved);
+    } catch (_) {}
+  }
+
+  Future<void> _saveQuickIds(List<String> ids) async {
+    setState(() => _quickIds = ids);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('qa_ids_v1', ids);
+    } catch (_) {}
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -232,22 +260,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // Helper Methods
   // ═══════════════════════════════════════════════════════════════════════════
 
-  String _getGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return "صباح الخير";
-    if (hour < 17) return "مساء الخير";
-    if (hour < 21) return "مساء النور";
-    return "مساء الخير";
-  }
-
-  String _getGreetingEmoji() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return "☀️";
-    if (hour < 17) return "🌤️";
-    if (hour < 21) return "🌅";
-    return "🌙";
-  }
-
   String _getTodayDate() {
     final now = DateTime.now();
     final days = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -280,6 +292,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _slideController.dispose();
     _scaleController.dispose();
     _scrollController.dispose();
+    _statsPageController.dispose();
+    _statsDotNotifier.dispose();
     super.dispose();
   }
 
@@ -333,11 +347,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SizedBox(height: 24),
-
-                              // 1️⃣ Welcome Card
-                              _buildWelcomeCard(user, isDark),
-                              const SizedBox(height: 24),
+                              const SizedBox(height: 20),
 
                               // 🕐 بطاقة الحضور — أمام الموظف فور فتح التطبيق
                               if (user?.empId != null) ...[
@@ -385,7 +395,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Widget _buildSliverAppBar(dynamic user, bool isDark, ThemeProvider themeProvider) {
     return SliverAppBar(
-      expandedHeight: 140,
+      expandedHeight: 150,
       floating: true,
       pinned: true,
       elevation: 0,
@@ -433,33 +443,48 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 ),
               ),
 
-              // Content
+              // شعار الحضانة — علامة مائية فاتحة، مقصوص بدائرة
+              // حتى لا تظهر حواف المربع (الملف بخلفية صلبة)
               Positioned(
-                bottom: 20,
+                left: -38,
+                top: -28,
+                child: Opacity(
+                  opacity: 0.13,
+                  child: ClipOval(
+                    child: Image.asset(
+                      'assets/images/logo.png',
+                      width: 185,
+                      height: 185,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+              ),
+
+              // Content — صورة المستخدم واسمه واسم الحضانة
+              Positioned(
+                bottom: 18,
                 left: 20,
                 right: 20,
                 child: Row(
                   children: [
-                    // Logo
+                    // Avatar with gradient border
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(2.5),
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: Colors.white.withOpacity(0.3),
-                          width: 1,
+                        gradient: const LinearGradient(
+                          colors: [Colors.white, Color(0xFFEC4899)],
                         ),
+                        borderRadius: BorderRadius.circular(19),
                       ),
-                      child: const Icon(
-                        Icons.school_rounded,
-                        color: Colors.white,
-                        size: 28,
+                      child: HomeUserAvatar(
+                        empId: user?.empId,
+                        fullName: user?.fullName ?? "مستخدم",
+                        isDark: isDark,
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 13),
 
-                    // Title & Date
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -468,41 +493,88 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           const Text(
                             "Will Be Kindergarten",
                             style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
+                              color: Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.4,
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
+                          const SizedBox(height: 2),
+                          Text(
+                            user?.fullName ?? "مستخدم",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
                             ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.2),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.calendar_today_rounded,
-                                  color: Colors.white,
-                                  size: 12,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 7),
+                          Row(
+                            children: [
+                              // Role Badge — زجاجي
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 3.5,
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _getTodayDate(),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.22),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
-                              ],
-                            ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.verified_rounded,
+                                      color: Colors.white,
+                                      size: 12,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      user?.role ?? "مستخدم",
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 7),
+
+                              // Date — زجاجي
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 3.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.22),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.calendar_today_rounded,
+                                      color: Colors.white,
+                                      size: 11,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _getTodayDate(),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -617,188 +689,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // 👋 WELCOME CARD
   // ═══════════════════════════════════════════════════════════════════════════
 
-  Widget _buildWelcomeCard(dynamic user, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: isDark
-                ? Colors.black.withOpacity(0.3)
-                : const Color(0xFF6366F1).withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Avatar with gradient border
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF6366F1), Color(0xFFEC4899)],
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: HomeUserAvatar(
-              empId: user?.empId,
-              fullName: user?.fullName ?? "مستخدم",
-              isDark: isDark,
-            ),
-          ),
-          const SizedBox(width: 16),
-
-          // Info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      _getGreeting(),
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      _getGreetingEmoji(),
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  user?.fullName ?? "مستخدم",
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-
-                // Role Badge
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF10B981), Color(0xFF059669)],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF10B981).withOpacity(0.3),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.verified_rounded,
-                        color: Colors.white,
-                        size: 14,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        user?.role ?? "مستخدم",
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Tasks Button
-          if (_pendingTasksCount > 0)
-            GestureDetector(
-              onTap: () {
-      HapticFeedback.lightImpact();
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const TasksListScreen()),
-      );
-    },
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF6366F1).withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Icon(
-                          Icons.task_alt_rounded,
-                          color: isDark
-                              ? const Color(0xFF818CF8)
-                              : const Color(0xFF6366F1),
-                          size: 24,
-                        ),
-                        Positioned(
-                          right: -8,
-                          top: -8,
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [Color(0xFFEF4444), Color(0xFFDC2626)],
-                              ),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Text(
-                              _pendingTasksCount > 9
-                                  ? '9+'
-                                  : _pendingTasksCount.toString(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      "مهامي",
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: isDark ? Colors.grey[400] : Colors.grey[600],
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   // ═══════════════════════════════════════════════════════════════════════════
   // 📊 STATS SECTION
   // ═══════════════════════════════════════════════════════════════════════════
@@ -847,218 +737,391 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
         const SizedBox(height: 16),
 
-        // Stats Grid
-        Row(
-          children: [
-            // Children Stats
-            if (auth.canView('frm_Child'))
-              Expanded(
-                child: _buildStatCard(
-                  title: "الأطفال",
-                  value: stats?.childrenCount ?? 0,
-                  icon: Icons.child_care_rounded,
-                  gradient: AppColors.childrenGradient,
-                  trend: "+12%",
-                  trendUp: true,
-                  isDark: isDark,
-                  index: 0,
-                ),
-              ),
-
-            if (auth.canView('frm_Child') && auth.canView('Employee List'))
-              const SizedBox(width: 12),
-
-            // Employees Stats
-            if (auth.canView('Employee List'))
-              Expanded(
-                child: _buildStatCard(
-                  title: "الموظفين",
-                  value: stats?.employeesCount ?? 0,
-                  icon: Icons.groups_rounded,
-                  gradient: AppColors.hrGradient,
-                  trend: "+3",
-                  trendUp: true,
-                  isDark: isDark,
-                  index: 1,
-                ),
-              ),
-          ],
-        ),
-
-        // Financial Stats
-        if (auth.canView('frm_income') || auth.canView('frm_expenses'))
-          const SizedBox(height: 12),
-
-        if (auth.canView('frm_income') || auth.canView('frm_expenses'))
-          Row(
+        // Stats — بطاقة كاملة لكل مؤشر، تُقلب بالسحب، وبداخلها
+        // مقارنات حقيقية بالشهر الماضي من السيرفر
+        Builder(builder: (context) {
+          final st = stats;
+          final pages = <Widget>[];
+          if (auth.canView('frm_Child')) {
+            pages.add(_buildPagerStatCard(
+              title: "الأطفال",
+              value: (st?.childrenCount ?? 0).toString(),
+              icon: Icons.child_care_rounded,
+              gradient: AppColors.childrenGradient,
+              details: [
+                if (st?.newChildrenThisMonth != null)
+                  _pagerChip(Icons.person_add_alt_1_rounded,
+                      "جديد هذا الشهر: +${st!.newChildrenThisMonth}"),
+                if ((st?.employeesCount ?? 0) > 0)
+                  _pagerChip(Icons.groups_rounded,
+                      "متوسط ${(st!.childrenCount / st.employeesCount).toStringAsFixed(1)} طفل لكل موظف"),
+              ],
+            ));
+          }
+          if (auth.canView('Employee List')) {
+            pages.add(_buildPagerStatCard(
+              title: "الموظفين",
+              value: (st?.employeesCount ?? 0).toString(),
+              icon: Icons.groups_rounded,
+              gradient: AppColors.hrGradient,
+              details: [
+                if ((st?.childrenCount ?? 0) > 0 && (st?.employeesCount ?? 0) > 0)
+                  _pagerChip(Icons.child_care_rounded,
+                      "يخدمون ${st!.childrenCount} طفل — ${(st.childrenCount / st.employeesCount).toStringAsFixed(1)} لكل موظف"),
+              ],
+            ));
+          }
+          if (auth.canView('frm_income')) {
+            final inc = st?.monthlyIncome ?? 0;
+            final exp = st?.monthlyExpense ?? 0;
+            pages.add(_buildPagerStatCard(
+              title: "إيرادات الشهر",
+              value: _formatNumber(inc),
+              suffix: "ج.م",
+              icon: Icons.trending_up_rounded,
+              gradient: AppColors.incomeGradient,
+              details: [
+                if (st?.prevMonthlyIncome != null) ...[
+                  _compareChip(
+                      current: inc,
+                      prev: st!.prevMonthlyIncome!,
+                      upIsGood: true),
+                  _pagerChip(Icons.history_rounded,
+                      "الشهر الماضي: ${_formatNumber(st.prevMonthlyIncome!)} ج.م"),
+                ],
+              ],
+              extra: (inc > 0 && auth.canView('frm_expenses'))
+                  ? _shareBar(exp / inc, "المصروفات من الإيرادات")
+                  : null,
+            ));
+          }
+          if (auth.canView('frm_expenses')) {
+            final exp = st?.monthlyExpense ?? 0;
+            final inc = st?.monthlyIncome ?? 0;
+            pages.add(_buildPagerStatCard(
+              title: "مصروفات الشهر",
+              value: _formatNumber(exp),
+              suffix: "ج.م",
+              icon: Icons.trending_down_rounded,
+              gradient: AppColors.expenseGradient,
+              details: [
+                if (st?.prevMonthlyExpense != null) ...[
+                  _compareChip(
+                      current: exp,
+                      prev: st!.prevMonthlyExpense!,
+                      upIsGood: false),
+                  _pagerChip(Icons.history_rounded,
+                      "الشهر الماضي: ${_formatNumber(st.prevMonthlyExpense!)} ج.م"),
+                ],
+                if (inc > 0 && auth.canView('frm_income'))
+                  _pagerChip(Icons.pie_chart_rounded,
+                      "تمثل ${(exp / inc * 100).toStringAsFixed(0)}% من إيرادات الشهر"),
+              ],
+            ));
+          }
+          if (auth.canView('frm_income')) {
+            final net = st?.netProfit ?? 0;
+            final inc = st?.monthlyIncome ?? 0;
+            final prevNet = (st?.prevMonthlyIncome != null &&
+                    st?.prevMonthlyExpense != null)
+                ? st!.prevMonthlyIncome! - st.prevMonthlyExpense!
+                : null;
+            pages.add(_buildPagerStatCard(
+              title: "صافي الشهر",
+              value: _formatNumber(net),
+              suffix: "ج.م",
+              icon: Icons.account_balance_wallet_rounded,
+              gradient: net >= 0
+                  ? const [Color(0xFF059669), Color(0xFF10B981)]
+                  : const [Color(0xFFE11D48), Color(0xFFF43F5E)],
+              details: [
+                if (inc > 0)
+                  _pagerChip(Icons.percent_rounded,
+                      "هامش الربح ${(net / inc * 100).toStringAsFixed(0)}% من الإيرادات"),
+                if (prevNet != null)
+                  _compareChip(current: net, prev: prevNet, upIsGood: true),
+              ],
+            ));
+          }
+          if (auth.canView('frm_Stock') && st?.stockValue != null) {
+            pages.add(_buildPagerStatCard(
+              title: "قيمة المخزون",
+              value: _formatNumber(st!.stockValue!),
+              suffix: "ج.م",
+              icon: Icons.inventory_2_rounded,
+              gradient: const [Color(0xFF0D9488), Color(0xFF0F766E)],
+              details: [
+                _pagerChip(Icons.sell_rounded, "بآخر تكلفة شراء"),
+                if (st.stockTotalQty != null)
+                  _pagerChip(Icons.inventory_rounded,
+                      "إجمالي ${_formatNumber(st.stockTotalQty!)} قطعة"),
+                if ((st.stockAlertCount ?? 0) > 0)
+                  _pagerChip(
+                    Icons.warning_amber_rounded,
+                    "${st.stockAlertCount} صنف قارب النفاد أو نفد",
+                    color: const Color(0xFFF59E0B),
+                  ),
+              ],
+            ));
+          }
+          if (pages.isEmpty) return const SizedBox.shrink();
+          final textScale =
+              MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.35);
+          return Column(
             children: [
-              // Income
-              if (auth.canView('frm_income'))
-                Expanded(
-                  child: _buildStatCard(
-                    title: "الإيرادات",
-                    value: stats?.monthlyIncome ?? 0,
-                    icon: Icons.trending_up_rounded,
-                    gradient: AppColors.incomeGradient,
-                    isCurrency: true,
-                    trend: "+8%",
-                    trendUp: true,
-                    isDark: isDark,
-                    index: 2,
+              SizedBox(
+                height: 182 * textScale,
+                child: PageView(
+                  controller: _statsPageController,
+                  onPageChanged: (i) {
+                    if (i != _statsDotNotifier.value) {
+                      _statsDotNotifier.value = i;
+                    }
+                  },
+                  children: pages,
+                ),
+              ),
+              if (pages.length > 1) ...[
+                const SizedBox(height: 12),
+                ValueListenableBuilder<int>(
+                  valueListenable: _statsDotNotifier,
+                  builder: (context, dot, _) => Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(pages.length, (i) {
+                      final active = i == dot;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 250),
+                        margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                        width: active ? 18 : 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: active
+                              ? const Color(0xFF6366F1)
+                              : (isDark
+                                  ? Colors.white24
+                                  : const Color(0xFFD1D5DB)),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      );
+                    }),
                   ),
                 ),
-
-              if (auth.canView('frm_income') && auth.canView('frm_expenses'))
-                const SizedBox(width: 12),
-
-              // Expenses
-              if (auth.canView('frm_expenses'))
-                Expanded(
-                  child: _buildStatCard(
-                    title: "المصروفات",
-                    value: stats?.monthlyExpense ?? 0,
-                    icon: Icons.trending_down_rounded,
-                    gradient: AppColors.expenseGradient,
-                    isCurrency: true,
-                    trend: "-5%",
-                    trendUp: false,
-                    isDark: isDark,
-                    index: 3,
-                  ),
-                ),
+              ],
             ],
-          ),
+          );
+        }),
       ],
     );
   }
 
-  Widget _buildStatCard({
+  // بطاقة مؤشر كاملة العرض داخل البيجر: عنوان وقيمة كبيرة
+  // وشارات تفاصيل وشريط نسبة اختياري
+  Widget _buildPagerStatCard({
     required String title,
-    required num value,
+    required String value,
     required IconData icon,
     required List<Color> gradient,
-    required bool isDark,
-    required int index,
-    String? trend,
-    bool trendUp = true,
-    bool isCurrency = false,
+    String? suffix,
+    List<Widget> details = const [],
+    Widget? extra,
   }) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 500 + (index * 100)),
-      curve: Curves.easeOutCubic,
-      builder: (context, animValue, child) {
-        return Transform.translate(
-          offset: Offset(0, 20 * (1 - animValue)),
-          child: Opacity(opacity: animValue, child: child),
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: gradient,
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: gradient,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: gradient[0].withOpacity(0.32),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
           ),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: gradient[0].withOpacity(0.4),
-              blurRadius: 12,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.25),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, color: Colors.white, size: 18),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                if (trend != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.25),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          trendUp
-                              ? Icons.arrow_upward_rounded
-                              : Icons.arrow_downward_rounded,
-                          color: Colors.white,
-                          size: 10,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          trend,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Text(
-                isCurrency
-                    ? _formatNumber(value)
-                    : value.toString(),
+                child: Icon(icon, color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                title,
                 style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
                   color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-            if (isCurrency)
-              const Text(
-                "ج.م",
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Colors.white70,
+            ],
+          ),
+          const Spacer(),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    value,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 32,
+                      fontWeight: FontWeight.bold,
+                      height: 1.05,
+                    ),
+                  ),
                 ),
               ),
-            const SizedBox(height: 4),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 13,
-                color: Colors.white.withOpacity(0.9),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
+              if (suffix != null) ...[
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    suffix,
+                    style: TextStyle(
+                      color: Colors.white.withOpacity(0.75),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (details.isNotEmpty) ...[
+            const SizedBox(height: 11),
+            Wrap(spacing: 7, runSpacing: 7, children: details),
           ],
-        ),
+          if (extra != null) ...[
+            const SizedBox(height: 12),
+            extra,
+          ],
+        ],
       ),
     );
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 🔧 SECTION HEADER HELPER
-  // ═══════════════════════════════════════════════════════════════════════════
+  // شارة تفاصيل زجاجية صغيرة داخل بطاقة المؤشر
+  Widget _pagerChip(IconData icon, String text, {Color? color}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: (color ?? Colors.white).withOpacity(color == null ? 0.18 : 0.38),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 12),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // شارة المقارنة بالشهر الماضي — خضراء إن كان التغير جيدًا وحمراء إن كان سيئًا
+  Widget _compareChip({
+    required num current,
+    required num prev,
+    required bool upIsGood,
+  }) {
+    if (prev == 0) {
+      return _pagerChip(Icons.history_rounded, "لا بيانات للشهر الماضي");
+    }
+    final pct = (current - prev) / prev * 100;
+    final up = pct >= 0;
+    final good = up == upIsGood;
+    final pctText =
+        pct.abs() >= 10 ? pct.abs().toStringAsFixed(0) : pct.abs().toStringAsFixed(1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: (good ? const Color(0xFF10B981) : const Color(0xFFEF4444))
+            .withOpacity(0.35),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+            color: Colors.white,
+            size: 13,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            "$pctText% عن الشهر الماضي",
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // شريط نسبة رفيع أسفل بطاقة المؤشر
+  Widget _shareBar(num ratio, String label) {
+    final r = ratio.toDouble().clamp(0.0, 1.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                color: Colors.white.withOpacity(0.8),
+                fontSize: 10.5,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              "${(r * 100).toStringAsFixed(0)}%",
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: r,
+            minHeight: 6,
+            backgroundColor: Colors.white.withOpacity(0.25),
+            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildSectionHeader({
     required String title,
@@ -1176,13 +1239,31 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   // ⚡ QUICK ACTIONS SECTION
   // ═══════════════════════════════════════════════════════════════════════════
 
-  Widget _buildQuickActionsSection(bool isDark, AuthProvider auth) {
-    // فلترة الـ Quick Actions حسب الصلاحيات
-    final availableActions = AppSections.quickActions
-        .where((action) => auth.canView(action.formName))
+  // الإجراءات المتاحة لهذا المستخدم من المجموعة الكاملة (حسب الصلاحية)
+  List<QuickAction> _availablePool(AuthProvider auth) {
+    return AppSections.allQuickActions
+        .where((a) => auth.canView(a.formName))
         .toList();
+  }
 
-    if (availableActions.isEmpty) return const SizedBox.shrink();
+  // المعروض: اختيار المستخدم المحفوظ أو الافتراضية، بنفس الترتيب
+  List<QuickAction> _selectedQuickActions(AuthProvider auth) {
+    final pool = _availablePool(auth);
+    final ids =
+        _quickIds ?? AppSections.quickActions.map((a) => a.id).toList();
+    final result = <QuickAction>[];
+    for (final id in ids) {
+      final match = pool.where((a) => a.id == id);
+      if (match.isNotEmpty) result.add(match.first);
+    }
+    return result;
+  }
+
+  Widget _buildQuickActionsSection(bool isDark, AuthProvider auth) {
+    final pool = _availablePool(auth);
+    if (pool.isEmpty) return const SizedBox.shrink();
+    final selected = _selectedQuickActions(auth);
+    final hasMore = pool.length > selected.length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1192,23 +1273,54 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           icon: Icons.flash_on_rounded,
           color: const Color(0xFFF59E0B),
           isDark: isDark,
+          trailing: GestureDetector(
+            onTap: () => _showQuickEditSheet(isDark, auth),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6366F1).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.tune_rounded,
+                      size: 14, color: Color(0xFF6366F1)),
+                  SizedBox(width: 5),
+                  Text("تعديل",
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF6366F1),
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+          ),
         ),
         const SizedBox(height: 16),
 
-        // Quick Actions Grid
+        // Quick Actions Grid — اختيار المستخدم + بلاطة «المزيد»
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: 4,
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            childAspectRatio: 0.85,
+            // أطول قليلًا كلما كبر خط المستخدم حتى لا يفيض العنوان
+            childAspectRatio: 0.85 /
+                ((MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4) -
+                            1) *
+                        0.7 +
+                    1),
           ),
-          itemCount: availableActions.length > 8 ? 8 : availableActions.length,
+          itemCount: selected.length + (hasMore ? 1 : 0),
           itemBuilder: (context, index) {
+            if (index == selected.length) {
+              return _buildMoreTile(isDark, auth);
+            }
             return _buildQuickActionItem(
-              action: availableActions[index],
+              action: selected[index],
               isDark: isDark,
               index: index,
             );
@@ -1218,10 +1330,239 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
+  Widget _buildMoreTile(bool isDark, AuthProvider auth) {
+    return GestureDetector(
+      onTap: () => _showAllActionsSheet(isDark, auth),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF26263A) : const Color(0xFFF3F4F6),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: isDark ? Colors.white12 : const Color(0xFFD1D5DB)),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.apps_rounded,
+                color: isDark ? Colors.white70 : const Color(0xFF6B7280),
+                size: 26),
+            const SizedBox(height: 9),
+            Text("المزيد",
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color:
+                        isDark ? Colors.white70 : const Color(0xFF6B7280))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _miniActionIcon(QuickAction a) {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: a.gradient,
+        ),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Icon(a.icon, color: Colors.white, size: 19),
+    );
+  }
+
+  // ورقة «المزيد»: كل الإجراءات المتاحة للتنقل
+  void _showAllActionsSheet(bool isDark, AuthProvider auth) {
+    final pool = _availablePool(auth);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("كل الإجراءات",
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87)),
+            const SizedBox(height: 14),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                childAspectRatio: 0.85,
+              ),
+              itemCount: pool.length,
+              itemBuilder: (c, i) => _buildQuickActionItem(
+                action: pool[i],
+                isDark: isDark,
+                index: i,
+                onTapOverride: () {
+                  Navigator.pop(ctx);
+                  _navigateToScreen(pool[i].formName);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ورقة «تعديل»: اختيار حتى ٨ إجراءات وترتيبها بالسحب
+  void _showQuickEditSheet(bool isDark, AuthProvider auth) {
+    final pool = _availablePool(auth);
+    List<QuickAction> temp = List.of(_selectedQuickActions(auth));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final unselected =
+              pool.where((a) => !temp.any((t) => t.id == a.id)).toList();
+          final titleColor = isDark ? Colors.white : Colors.black87;
+          return SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.82,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text("تخصيص الوصول السريع",
+                            style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: titleColor)),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          _saveQuickIds(temp.map((e) => e.id).toList());
+                          Navigator.pop(ctx);
+                        },
+                        child: const Text("حفظ",
+                            style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF6366F1))),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                        "اسحب للترتيب — تظهر حتى ٨ أزرار (${temp.length}/8)",
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: isDark ? Colors.white54 : Colors.black54)),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: ReorderableListView.builder(
+                    itemCount: temp.length,
+                    onReorder: (o, n) {
+                      setSheetState(() {
+                        if (n > o) n--;
+                        final it = temp.removeAt(o);
+                        temp.insert(n, it);
+                      });
+                    },
+                    itemBuilder: (c, i) => ListTile(
+                      key: ValueKey(temp[i].id),
+                      leading: _miniActionIcon(temp[i]),
+                      title: Text(temp[i].title,
+                          style: TextStyle(color: titleColor)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline,
+                                color: Colors.red),
+                            onPressed: () =>
+                                setSheetState(() => temp.removeAt(i)),
+                          ),
+                          const Icon(Icons.drag_handle_rounded,
+                              color: Colors.grey),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text("إضافة إجراء",
+                        style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: titleColor)),
+                  ),
+                ),
+                Expanded(
+                  child: unselected.isEmpty
+                      ? Center(
+                          child: Text("كل الإجراءات المتاحة مضافة",
+                              style: TextStyle(
+                                  color: isDark
+                                      ? Colors.white54
+                                      : Colors.black54)),
+                        )
+                      : ListView.builder(
+                          itemCount: unselected.length,
+                          itemBuilder: (c, i) => ListTile(
+                            leading: _miniActionIcon(unselected[i]),
+                            title: Text(unselected[i].title,
+                                style: TextStyle(color: titleColor)),
+                            trailing: IconButton(
+                              icon: Icon(Icons.add_circle_rounded,
+                                  color: temp.length >= 8
+                                      ? Colors.grey
+                                      : const Color(0xFF6366F1)),
+                              onPressed: temp.length >= 8
+                                  ? null
+                                  : () => setSheetState(
+                                      () => temp.add(unselected[i])),
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildQuickActionItem({
     required QuickAction action,
     required bool isDark,
     required int index,
+    VoidCallback? onTapOverride,
   }) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -1236,7 +1577,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       child: GestureDetector(
         onTap: () {
           HapticFeedback.lightImpact();
-          _navigateToScreen(action.formName);
+          if (onTapOverride != null) {
+            onTapOverride();
+          } else {
+            _navigateToScreen(action.formName);
+          }
         },
         child: Container(
           decoration: BoxDecoration(
@@ -1255,7 +1600,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             children: [
               // Icon Container
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
@@ -1285,12 +1630,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 child: Text(
                   action.title,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                     color: isDark ? Colors.white : Colors.black87,
                   ),
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -2393,6 +2738,27 @@ Widget _buildSectionCard({
 
        //GeneralIncomeScreen
       // أضف باقي الشاشات هنا...
+
+      case 'frm_PaymentCHildAll':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const DebtsScreen()),
+        );
+        break;
+
+      case 'frm_ChildrenReview':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ChildrenReviewScreen()),
+        );
+        break;
+
+      case 'frm_Stock':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const StockScreen()),
+        );
+        break;
 
       default:
         _showComingSoonDialog(formName);

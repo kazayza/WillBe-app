@@ -18,6 +18,7 @@ class ChildReviewItem {
   final bool invalidAge;
   final bool missingNationalID;
   final bool missingBirthDate;
+  final bool missingClass;
   final int issueCount;
 
   ChildReviewItem({
@@ -35,6 +36,7 @@ class ChildReviewItem {
     required this.invalidAge,
     required this.missingNationalID,
     required this.missingBirthDate,
+    required this.missingClass,
     required this.issueCount,
   });
 
@@ -58,6 +60,8 @@ class ChildReviewItem {
           json['MissingNationalID'] == true || json['MissingNationalID'] == 1,
       missingBirthDate:
           json['MissingBirthDate'] == true || json['MissingBirthDate'] == 1,
+      missingClass:
+          json['MissingClass'] == true || json['MissingClass'] == 1,
       issueCount: json['issueCount'] ?? 0,
     );
   }
@@ -70,4 +74,5 @@ enum ReviewFilter {
   invalidAge,
   missingNationalID,
   missingBirthDate,
+  missingClass,
 }

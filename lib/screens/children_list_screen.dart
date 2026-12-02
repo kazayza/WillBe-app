@@ -814,38 +814,95 @@ Widget _buildChildCard(Child child, bool isDark, int index, ChildrenProvider pro
                             ),
                             const SizedBox(height: 8),
 
-                            // الرقم القومي
+                            // الفرع والفصل — شارتان ملوّنتان (معلومتا مسح
+                            // سريع) داخل Wrap: إن ضاق العرض نزلت شارة الفصل
+                            // لسطر ثانٍ بدل أي تجاوز للعرض
                             Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.withOpacity(0.1),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
                                     children: [
-                                      Icon(
-                                        Icons.badge_outlined,
-                                        size: 14,
-                                        color: Colors.grey[600],
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        child.nationalID?.toString() ?? '---',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey[600],
+                                      if (child.branchName != null &&
+                                          child.branchName!.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: cardColor.withOpacity(0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.business_rounded,
+                                                size: 14,
+                                                color: cardColor,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  child.branchName!,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: cardColor,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                      ),
+                                      if (child.className != null &&
+                                          child.className!.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF8B5CF6)
+                                                .withOpacity(0.1),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.school_rounded,
+                                                size: 13,
+                                                color: Color(0xFF8B5CF6),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  child.className!,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: Color(0xFF8B5CF6),
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
-                                const Spacer(),
                                 // Swipe hint - يظهر فقط لو عنده صلاحية
                                 if (canEdit || canDelete)
                                   Icon(
@@ -853,6 +910,32 @@ Widget _buildChildCard(Child child, bool isDark, int index, ChildrenProvider pro
                                     size: 16,
                                     color: Colors.grey[400],
                                   ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+
+                            // الرقم القومي — سطر هادئ بلا خلفية (بيانات مرجعية
+                            // لا تحتاج بروز الشارة، حتى لا يزحم الكارت)
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.badge_outlined,
+                                  size: 13,
+                                  color: Colors.grey[500],
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    child.nationalID?.toString() ??
+                                        'لا يوجد رقم قومي',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Colors.grey[600],
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
                               ],
                             ),
                           ],

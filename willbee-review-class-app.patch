@@ -1,0 +1,89 @@
+--- a/lib/models/child_review_model.dart
++++ b/lib/models/child_review_model.dart
+@@ -18,6 +18,7 @@
+   final bool invalidAge;
+   final bool missingNationalID;
+   final bool missingBirthDate;
++  final bool missingClass;
+   final int issueCount;
+ 
+   ChildReviewItem({
+@@ -35,6 +36,7 @@
+     required this.invalidAge,
+     required this.missingNationalID,
+     required this.missingBirthDate,
++    required this.missingClass,
+     required this.issueCount,
+   });
+ 
+@@ -58,6 +60,8 @@
+           json['MissingNationalID'] == true || json['MissingNationalID'] == 1,
+       missingBirthDate:
+           json['MissingBirthDate'] == true || json['MissingBirthDate'] == 1,
++      missingClass:
++          json['MissingClass'] == true || json['MissingClass'] == 1,
+       issueCount: json['issueCount'] ?? 0,
+     );
+   }
+@@ -70,4 +74,5 @@
+   invalidAge,
+   missingNationalID,
+   missingBirthDate,
++  missingClass,
+ }
+--- a/lib/screens/children_review_screen.dart
++++ b/lib/screens/children_review_screen.dart
+@@ -84,6 +84,8 @@
+       _children.where((c) => c.missingNationalID).length;
+   int get _missingBirthDateCount =>
+       _children.where((c) => c.missingBirthDate).length;
++  int get _missingClassCount =>
++      _children.where((c) => c.missingClass).length;
+ 
+   // ─────────────── الفلترة + البحث ───────────────
+   List<ChildReviewItem> get _filtered {
+@@ -94,6 +96,7 @@
+         ReviewFilter.invalidAge => c.invalidAge,
+         ReviewFilter.missingNationalID => c.missingNationalID,
+         ReviewFilter.missingBirthDate => c.missingBirthDate,
++        ReviewFilter.missingClass => c.missingClass,
+       };
+       if (!matchesFilter) return false;
+ 
+@@ -268,6 +271,7 @@
+               _miniStat('عمر خاطئ', _invalidAgeCount, const Color(0xFFFECACA)),
+               _miniStat('بدون قومي', _missingNidCount, const Color(0xFFBFDBFE)),
+               _miniStat('بدون ميلاد', _missingBirthDateCount, const Color(0xFFDDD6FE)),
++              _miniStat('بدون فصل', _missingClassCount, const Color(0xFFCCFBF1)),
+             ],
+           ),
+         ],
+@@ -350,6 +354,8 @@
+                     _missingNidCount, isDark, const Color(0xFF3B82F6)),
+                 _filterChip(ReviewFilter.missingBirthDate, 'بدون ميلاد',
+                     _missingBirthDateCount, isDark, const Color(0xFF8B5CF6)),
++                _filterChip(ReviewFilter.missingClass, 'بدون فصل',
++                    _missingClassCount, isDark, const Color(0xFF0D9488)),
+               ],
+             ),
+           ),
+@@ -584,6 +590,8 @@
+                 _issueBadge('بدون رقم قومي', const Color(0xFF3B82F6)),
+               if (child.missingBirthDate)
+                 _issueBadge('بدون تاريخ ميلاد', const Color(0xFF8B5CF6)),
++              if (child.missingClass)
++                _issueBadge('بدون فصل', const Color(0xFF0D9488)),
+             ],
+           ),
+         ],
+--- a/lib/screens/child_form_screen.dart
++++ b/lib/screens/child_form_screen.dart
+@@ -1114,6 +1114,8 @@
+   // يطابق بالرقم القومي أو الاسم العربي أو الإنجليزي (نفس قواعد شاشة المكررات)
+   // تنبيه فقط دون منع الحفظ: تشابه الأسماء قد يكون لطفلين مختلفين فعلًا
+   Future<void> _checkDuplicateOnBlur() async {
++    // أثناء الحفظ لا تُظهر حوار التكرار — زر الحفظ نفسه يُفقد الحقل تركيزه
++    if (_isSaving) return;
+     final nid = _nationalIdController.text.trim();
+     final nameAr = _nameController.text.trim();
+     final nameEn = _nameEnController.text.trim();

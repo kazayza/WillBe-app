@@ -6,8 +6,12 @@ class Child {
   final int? age;
   final bool status;
   final int? branchId;
+  final String? branchName;
   final String? addTime;      // 👈 جديد - تاريخ الإضافة
   final int? sessionId;       // 👈 جديد - العام المالي
+  final String? className;    // الفصل الحالي (من vw_ChildrenCurrentClass)
+  final String? fatherMobile; // هاتف الأب — للبحث
+  final String? motherMobile; // هاتف الأم — للبحث
 
   Child({
     required this.id,
@@ -17,8 +21,12 @@ class Child {
     this.age,
     required this.status,
     this.branchId,
+    this.branchName,
     this.addTime,
     this.sessionId,
+    this.className,
+    this.fatherMobile,
+    this.motherMobile,
   });
 
   factory Child.fromJson(Map<String, dynamic> json) {
@@ -31,9 +39,13 @@ class Child {
           : null,
       age: json['Age'],
       branchId: json['Branch'],
+      branchName: json['branchName'],
       status: json['Status'] == true || json['Status'] == 1,
       addTime: json['Addtime']?.toString(),
       sessionId: json['SessionID'],
+      className: json['ClassName']?.toString(),
+      fatherMobile: json['FatherMobile1']?.toString(),
+      motherMobile: json['MotherMobile1']?.toString(),
     );
   }
 

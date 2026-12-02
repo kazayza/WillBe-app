@@ -2093,6 +2093,75 @@ static Future<Map<String, dynamic>> deleteUser(int id,
 }
 
 /// 🚨 جلب الأطفال المحتاجين مراجعة بيانات
+/// 🔀 تحويل طفل إلى فرع آخر (إغلاق تسجيلاته + تغيير فرعه + تسكين اختياري)
+static Future<Map<String, dynamic>> transferChildBranch({
+  required int childId,
+  required int newBranchId,
+  int? newClassId,
+  String? userName,
+}) async {
+  try {
+    final response = await post('children/$childId/transfer', {
+      'newBranchId': newBranchId,
+      'newClassId': newClassId,
+      'userName': userName,
+    });
+    if (response is Map) return Map<String, dynamic>.from(response);
+    return {'success': true};
+  } catch (e) {
+    debugPrint('Error transferring child: $e');
+    throw Exception(
+        e.toString().replaceFirst('Exception: ', '').trim().isEmpty
+            ? 'فشل تحويل الطفل'
+            : e.toString().replaceFirst('Exception: ', ''));
+  }
+}
+
+/// 👥 جلب مجموعات الأطفال المكررين (بالرقم القومي أو بالاسم)
+// فحص التكرار لحظيًا أثناء إضافة/تعديل طفل — يعيد قائمة المطابقات وأسبابها
+static Future<List<dynamic>> checkChildDuplicate({
+  String? nationalId,
+  String? nameAr,
+  String? nameEn,
+  int? excludeId,
+}) async {
+  try {
+    final params = <String>[];
+    if (nationalId != null && nationalId.trim().isNotEmpty) {
+      params.add('nationalId=${Uri.encodeComponent(nationalId.trim())}');
+    }
+    if (nameAr != null && nameAr.trim().isNotEmpty) {
+      params.add('nameAr=${Uri.encodeComponent(nameAr.trim())}');
+    }
+    if (nameEn != null && nameEn.trim().isNotEmpty) {
+      params.add('nameEn=${Uri.encodeComponent(nameEn.trim())}');
+    }
+    if (excludeId != null) params.add('excludeId=$excludeId');
+    if (params.isEmpty) return [];
+    final response = await get('children/check-duplicate?${params.join('&')}');
+    if (response is Map && response['matches'] is List) {
+      return List<dynamic>.from(response['matches']);
+    }
+    return [];
+  } catch (e) {
+    debugPrint('Error checking duplicate child: $e');
+    return [];
+  }
+}
+
+static Future<Map<String, dynamic>> getDuplicateChildren() async {
+  try {
+    final response = await get('children/duplicates');
+    if (response is Map) {
+      return Map<String, dynamic>.from(response);
+    }
+    return {'success': true, 'totalGroups': 0, 'groups': []};
+  } catch (e) {
+    debugPrint('Error loading duplicate children: $e');
+    throw Exception('فشل تحميل الأسماء المكررة');
+  }
+}
+
 static Future<Map<String, dynamic>> getChildrenNeedingReview() async {
   try {
     final response = await get('children/needs-review');

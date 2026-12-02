@@ -1,0 +1,572 @@
+--- a/lib/screens/home_screen.dart
++++ b/lib/screens/home_screen.dart
+@@ -64,7 +64,7 @@
+   bool _isScrolled = false;
+ 
+   // نظرة سريعة: تمرير أفقي + مؤشر النقاط
+-  final ScrollController _statsController = ScrollController();
++  final PageController _statsPageController = PageController();
+   final ValueNotifier<int> _statsDotNotifier = ValueNotifier<int>(0);
+ 
+   // الوصول السريع: اختيار المستخدم المحفوظ (معرّفات الإجراءات بالترتيب)
+@@ -75,21 +75,11 @@
+     super.initState();
+     _setupAnimations();
+     _setupScrollListener();
+-    _setupStatsListener();
+     _loadQuickIds();
+     _loadAllData();
+     _loadUnreadNotificationsCount();
+   }
+ 
+-  void _setupStatsListener() {
+-    _statsController.addListener(() {
+-      if (!_statsController.hasClients) return;
+-      final idx = (_statsController.offset / 180).round().clamp(0, 3);
+-      // تحديث النقاط فقط دون إعادة بناء الشاشة كلها — لسلاسة السحب
+-      if (idx != _statsDotNotifier.value) _statsDotNotifier.value = idx;
+-    });
+-  }
+-
+   Future<void> _loadQuickIds() async {
+     try {
+       final prefs = await SharedPreferences.getInstance();
+@@ -302,7 +292,7 @@
+     _slideController.dispose();
+     _scaleController.dispose();
+     _scrollController.dispose();
+-    _statsController.dispose();
++    _statsPageController.dispose();
+     _statsDotNotifier.dispose();
+     super.dispose();
+   }
+@@ -747,85 +737,136 @@
+         ),
+         const SizedBox(height: 16),
+ 
+-        // Stats — صف أفقي قابل للسحب: بطاقة بعرض 168 ولمحة من التالية
++        // Stats — بطاقة كاملة لكل مؤشر، تُقلب بالسحب، وبداخلها
++        // مقارنات حقيقية بالشهر الماضي من السيرفر
+         Builder(builder: (context) {
+-          final cards = <Widget>[];
++          final st = stats;
++          final pages = <Widget>[];
+           if (auth.canView('frm_Child')) {
+-            cards.add(_buildStatCard(
++            pages.add(_buildPagerStatCard(
+               title: "الأطفال",
+-              value: stats?.childrenCount ?? 0,
++              value: (st?.childrenCount ?? 0).toString(),
+               icon: Icons.child_care_rounded,
+               gradient: AppColors.childrenGradient,
+-              trend: "+12%",
+-              trendUp: true,
+-              isDark: isDark,
+-              index: 0,
++              details: [
++                if (st?.newChildrenThisMonth != null)
++                  _pagerChip(Icons.person_add_alt_1_rounded,
++                      "جديد هذا الشهر: +${st!.newChildrenThisMonth}"),
++                if ((st?.employeesCount ?? 0) > 0)
++                  _pagerChip(Icons.groups_rounded,
++                      "متوسط ${(st!.childrenCount / st.employeesCount).toStringAsFixed(1)} طفل لكل موظف"),
++              ],
+             ));
+           }
+           if (auth.canView('Employee List')) {
+-            cards.add(_buildStatCard(
++            pages.add(_buildPagerStatCard(
+               title: "الموظفين",
+-              value: stats?.employeesCount ?? 0,
++              value: (st?.employeesCount ?? 0).toString(),
+               icon: Icons.groups_rounded,
+               gradient: AppColors.hrGradient,
+-              trend: "+3",
+-              trendUp: true,
+-              isDark: isDark,
+-              index: 1,
++              details: [
++                if ((st?.childrenCount ?? 0) > 0 && (st?.employeesCount ?? 0) > 0)
++                  _pagerChip(Icons.child_care_rounded,
++                      "يخدمون ${st!.childrenCount} طفل — ${(st.childrenCount / st.employeesCount).toStringAsFixed(1)} لكل موظف"),
++              ],
+             ));
+           }
+           if (auth.canView('frm_income')) {
+-            cards.add(_buildStatCard(
+-              title: "الإيرادات",
+-              value: stats?.monthlyIncome ?? 0,
++            final inc = st?.monthlyIncome ?? 0;
++            final exp = st?.monthlyExpense ?? 0;
++            pages.add(_buildPagerStatCard(
++              title: "إيرادات الشهر",
++              value: _formatNumber(inc),
++              suffix: "ج.م",
+               icon: Icons.trending_up_rounded,
+               gradient: AppColors.incomeGradient,
+-              isCurrency: true,
+-              trend: "+8%",
+-              trendUp: true,
+-              isDark: isDark,
+-              index: 2,
++              details: [
++                if (st?.prevMonthlyIncome != null) ...[
++                  _compareChip(
++                      current: inc,
++                      prev: st!.prevMonthlyIncome!,
++                      upIsGood: true),
++                  _pagerChip(Icons.history_rounded,
++                      "الشهر الماضي: ${_formatNumber(st.prevMonthlyIncome!)} ج.م"),
++                ],
++              ],
++              extra: (inc > 0 && auth.canView('frm_expenses'))
++                  ? _shareBar(exp / inc, "المصروفات من الإيرادات")
++                  : null,
+             ));
+           }
+           if (auth.canView('frm_expenses')) {
+-            cards.add(_buildStatCard(
+-              title: "المصروفات",
+-              value: stats?.monthlyExpense ?? 0,
++            final exp = st?.monthlyExpense ?? 0;
++            final inc = st?.monthlyIncome ?? 0;
++            pages.add(_buildPagerStatCard(
++              title: "مصروفات الشهر",
++              value: _formatNumber(exp),
++              suffix: "ج.م",
+               icon: Icons.trending_down_rounded,
+               gradient: AppColors.expenseGradient,
+-              isCurrency: true,
+-              trend: "-5%",
+-              trendUp: false,
+-              isDark: isDark,
+-              index: 3,
++              details: [
++                if (st?.prevMonthlyExpense != null) ...[
++                  _compareChip(
++                      current: exp,
++                      prev: st!.prevMonthlyExpense!,
++                      upIsGood: false),
++                  _pagerChip(Icons.history_rounded,
++                      "الشهر الماضي: ${_formatNumber(st.prevMonthlyExpense!)} ج.م"),
++                ],
++                if (inc > 0 && auth.canView('frm_income'))
++                  _pagerChip(Icons.pie_chart_rounded,
++                      "تمثل ${(exp / inc * 100).toStringAsFixed(0)}% من إيرادات الشهر"),
++              ],
+             ));
+           }
+-          if (cards.isEmpty) return const SizedBox.shrink();
++          if (auth.canView('frm_income')) {
++            final net = st?.netProfit ?? 0;
++            final inc = st?.monthlyIncome ?? 0;
++            final prevNet = (st?.prevMonthlyIncome != null &&
++                    st?.prevMonthlyExpense != null)
++                ? st!.prevMonthlyIncome! - st.prevMonthlyExpense!
++                : null;
++            pages.add(_buildPagerStatCard(
++              title: "صافي الشهر",
++              value: _formatNumber(net),
++              suffix: "ج.م",
++              icon: Icons.account_balance_wallet_rounded,
++              gradient: net >= 0
++                  ? const [Color(0xFF059669), Color(0xFF10B981)]
++                  : const [Color(0xFFE11D48), Color(0xFFF43F5E)],
++              details: [
++                if (inc > 0)
++                  _pagerChip(Icons.percent_rounded,
++                      "هامش الربح ${(net / inc * 100).toStringAsFixed(0)}% من الإيرادات"),
++                if (prevNet != null)
++                  _compareChip(current: net, prev: prevNet, upIsGood: true),
++              ],
++            ));
++          }
++          if (pages.isEmpty) return const SizedBox.shrink();
+           final textScale =
+-              MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4);
++              MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.35);
+           return Column(
+             children: [
+               SizedBox(
+-                height: 150 * textScale,
+-                child: ListView.builder(
+-                  controller: _statsController,
+-                  scrollDirection: Axis.horizontal,
+-                  physics: const BouncingScrollPhysics(),
+-                  itemCount: cards.length,
+-                  itemBuilder: (context, i) => Padding(
+-                    padding:
+-                        EdgeInsets.only(left: i == cards.length - 1 ? 0 : 12),
+-                    child: SizedBox(width: 168, child: cards[i]),
+-                  ),
++                height: 182 * textScale,
++                child: PageView(
++                  controller: _statsPageController,
++                  onPageChanged: (i) {
++                    if (i != _statsDotNotifier.value) {
++                      _statsDotNotifier.value = i;
++                    }
++                  },
++                  children: pages,
+                 ),
+               ),
+-              if (cards.length > 2) ...[
++              if (pages.length > 1) ...[
+                 const SizedBox(height: 12),
+                 ValueListenableBuilder<int>(
+                   valueListenable: _statsDotNotifier,
+                   builder: (context, dot, _) => Row(
+                     mainAxisAlignment: MainAxisAlignment.center,
+-                    children: List.generate(cards.length, (i) {
++                    children: List.generate(pages.length, (i) {
+                       final active = i == dot;
+                       return AnimatedContainer(
+                         duration: const Duration(milliseconds: 250),
+@@ -852,125 +893,215 @@
+     );
+   }
+ 
+-  Widget _buildStatCard({
++  // بطاقة مؤشر كاملة العرض داخل البيجر: عنوان وقيمة كبيرة
++  // وشارات تفاصيل وشريط نسبة اختياري
++  Widget _buildPagerStatCard({
+     required String title,
+-    required num value,
++    required String value,
+     required IconData icon,
+     required List<Color> gradient,
+-    required bool isDark,
+-    required int index,
+-    String? trend,
+-    bool trendUp = true,
+-    bool isCurrency = false,
++    String? suffix,
++    List<Widget> details = const [],
++    Widget? extra,
+   }) {
+-    // بلا حركة دخول هنا: البطاقة داخل صف أفقي، وإعادة الحركة
+-    // مع كل ظهور أثناء السحب كانت تجعل التمرير متقطعًا.
+     return Container(
+-        padding: const EdgeInsets.all(15),
+-        decoration: BoxDecoration(
+-          gradient: LinearGradient(
+-            begin: Alignment.topLeft,
+-            end: Alignment.bottomRight,
+-            colors: gradient,
+-          ),
+-          borderRadius: BorderRadius.circular(20),
+-          boxShadow: [
+-            BoxShadow(
+-              color: gradient[0].withOpacity(0.4),
+-              blurRadius: 12,
+-              offset: const Offset(0, 6),
+-            ),
+-          ],
++      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
++      decoration: BoxDecoration(
++        gradient: LinearGradient(
++          begin: Alignment.topLeft,
++          end: Alignment.bottomRight,
++          colors: gradient,
+         ),
+-        child: Column(
+-          crossAxisAlignment: CrossAxisAlignment.start,
+-          children: [
+-            Row(
+-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+-              children: [
+-                Container(
+-                  padding: const EdgeInsets.all(8),
+-                  decoration: BoxDecoration(
+-                    color: Colors.white.withOpacity(0.25),
+-                    borderRadius: BorderRadius.circular(10),
+-                  ),
+-                  child: Icon(icon, color: Colors.white, size: 18),
++        borderRadius: BorderRadius.circular(22),
++        boxShadow: [
++          BoxShadow(
++            color: gradient[0].withOpacity(0.32),
++            blurRadius: 14,
++            offset: const Offset(0, 6),
++          ),
++        ],
++      ),
++      child: Column(
++        crossAxisAlignment: CrossAxisAlignment.start,
++        children: [
++          Row(
++            children: [
++              Container(
++                padding: const EdgeInsets.all(9),
++                decoration: BoxDecoration(
++                  color: Colors.white.withOpacity(0.2),
++                  borderRadius: BorderRadius.circular(12),
+                 ),
+-                if (trend != null)
+-                  Container(
+-                    padding: const EdgeInsets.symmetric(
+-                      horizontal: 8,
+-                      vertical: 4,
+-                    ),
+-                    decoration: BoxDecoration(
+-                      color: Colors.white.withOpacity(0.25),
+-                      borderRadius: BorderRadius.circular(12),
+-                    ),
+-                    child: Row(
+-                      mainAxisSize: MainAxisSize.min,
+-                      children: [
+-                        Icon(
+-                          trendUp
+-                              ? Icons.arrow_upward_rounded
+-                              : Icons.arrow_downward_rounded,
+-                          color: Colors.white,
+-                          size: 10,
+-                        ),
+-                        const SizedBox(width: 2),
+-                        Text(
+-                          trend,
+-                          style: const TextStyle(
+-                            color: Colors.white,
+-                            fontSize: 10,
+-                            fontWeight: FontWeight.bold,
+-                          ),
+-                        ),
+-                      ],
+-                    ),
+-                  ),
+-              ],
+-            ),
+-            const SizedBox(height: 10),
+-            FittedBox(
+-              fit: BoxFit.scaleDown,
+-              alignment: Alignment.centerRight,
+-              child: Text(
+-                isCurrency
+-                    ? _formatNumber(value)
+-                    : value.toString(),
++                child: Icon(icon, color: Colors.white, size: 20),
++              ),
++              const SizedBox(width: 10),
++              Text(
++                title,
+                 style: const TextStyle(
+-                  fontSize: 25,
+-                  fontWeight: FontWeight.bold,
+                   color: Colors.white,
++                  fontSize: 15,
++                  fontWeight: FontWeight.w600,
+                 ),
+               ),
+-            ),
+-            if (isCurrency)
+-              const Text(
+-                "ج.م",
+-                style: TextStyle(
+-                  fontSize: 11,
+-                  color: Colors.white70,
++            ],
++          ),
++          const Spacer(),
++          Row(
++            crossAxisAlignment: CrossAxisAlignment.end,
++            children: [
++              Flexible(
++                child: FittedBox(
++                  fit: BoxFit.scaleDown,
++                  alignment: Alignment.centerRight,
++                  child: Text(
++                    value,
++                    style: const TextStyle(
++                      color: Colors.white,
++                      fontSize: 32,
++                      fontWeight: FontWeight.bold,
++                      height: 1.05,
++                    ),
++                  ),
+                 ),
+               ),
+-            const SizedBox(height: 3),
++              if (suffix != null) ...[
++                const SizedBox(width: 6),
++                Padding(
++                  padding: const EdgeInsets.only(bottom: 6),
++                  child: Text(
++                    suffix,
++                    style: TextStyle(
++                      color: Colors.white.withOpacity(0.75),
++                      fontSize: 12,
++                      fontWeight: FontWeight.w500,
++                    ),
++                  ),
++                ),
++              ],
++            ],
++          ),
++          if (details.isNotEmpty) ...[
++            const SizedBox(height: 11),
++            Wrap(spacing: 7, runSpacing: 7, children: details),
++          ],
++          if (extra != null) ...[
++            const SizedBox(height: 12),
++            extra,
++          ],
++        ],
++      ),
++    );
++  }
++
++  // شارة تفاصيل زجاجية صغيرة داخل بطاقة المؤشر
++  Widget _pagerChip(IconData icon, String text) {
++    return Container(
++      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
++      decoration: BoxDecoration(
++        color: Colors.white.withOpacity(0.18),
++        borderRadius: BorderRadius.circular(14),
++      ),
++      child: Row(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Icon(icon, color: Colors.white, size: 12),
++          const SizedBox(width: 4),
++          Text(
++            text,
++            style: const TextStyle(
++              color: Colors.white,
++              fontSize: 10.5,
++              fontWeight: FontWeight.w500,
++            ),
++          ),
++        ],
++      ),
++    );
++  }
++
++  // شارة المقارنة بالشهر الماضي — خضراء إن كان التغير جيدًا وحمراء إن كان سيئًا
++  Widget _compareChip({
++    required num current,
++    required num prev,
++    required bool upIsGood,
++  }) {
++    if (prev == 0) {
++      return _pagerChip(Icons.history_rounded, "لا بيانات للشهر الماضي");
++    }
++    final pct = (current - prev) / prev * 100;
++    final up = pct >= 0;
++    final good = up == upIsGood;
++    final pctText =
++        pct.abs() >= 10 ? pct.abs().toStringAsFixed(0) : pct.abs().toStringAsFixed(1);
++    return Container(
++      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
++      decoration: BoxDecoration(
++        color: (good ? const Color(0xFF10B981) : const Color(0xFFEF4444))
++            .withOpacity(0.35),
++        borderRadius: BorderRadius.circular(14),
++      ),
++      child: Row(
++        mainAxisSize: MainAxisSize.min,
++        children: [
++          Icon(
++            up ? Icons.trending_up_rounded : Icons.trending_down_rounded,
++            color: Colors.white,
++            size: 13,
++          ),
++          const SizedBox(width: 4),
++          Text(
++            "$pctText% عن الشهر الماضي",
++            style: const TextStyle(
++              color: Colors.white,
++              fontSize: 10.5,
++              fontWeight: FontWeight.w600,
++            ),
++          ),
++        ],
++      ),
++    );
++  }
++
++  // شريط نسبة رفيع أسفل بطاقة المؤشر
++  Widget _shareBar(num ratio, String label) {
++    final r = ratio.toDouble().clamp(0.0, 1.0);
++    return Column(
++      crossAxisAlignment: CrossAxisAlignment.start,
++      children: [
++        Row(
++          children: [
+             Text(
+-              title,
++              label,
+               style: TextStyle(
+-                fontSize: 12.5,
+-                color: Colors.white.withOpacity(0.9),
+-                fontWeight: FontWeight.w500,
++                color: Colors.white.withOpacity(0.8),
++                fontSize: 10.5,
++              ),
++            ),
++            const Spacer(),
++            Text(
++              "${(r * 100).toStringAsFixed(0)}%",
++              style: const TextStyle(
++                color: Colors.white,
++                fontSize: 10.5,
++                fontWeight: FontWeight.w600,
+               ),
+             ),
+           ],
+         ),
++        const SizedBox(height: 5),
++        ClipRRect(
++          borderRadius: BorderRadius.circular(4),
++          child: LinearProgressIndicator(
++            value: r,
++            minHeight: 6,
++            backgroundColor: Colors.white.withOpacity(0.25),
++            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
++          ),
++        ),
++      ],
+     );
+   }
+ 
+-  // ═══════════════════════════════════════════════════════════════════════════
+-  // 🔧 SECTION HEADER HELPER
+-  // ═══════════════════════════════════════════════════════════════════════════
+-
+   Widget _buildSectionHeader({
+     required String title,
+     required IconData icon,
+--- a/lib/models/dashboard_model.dart
++++ b/lib/models/dashboard_model.dart
+@@ -5,12 +5,20 @@
+   final num monthlyExpense;
+   final num netProfit;
+ 
++  // حقول المقارنة — اختيارية: غيابها (سيرفر قديم) يخفي سطور المقارنة فقط
++  final num? prevMonthlyIncome;
++  final num? prevMonthlyExpense;
++  final int? newChildrenThisMonth;
++
+   DashboardStats({
+     required this.childrenCount,
+     required this.employeesCount,
+     required this.monthlyIncome,
+     required this.monthlyExpense,
+     required this.netProfit,
++    this.prevMonthlyIncome,
++    this.prevMonthlyExpense,
++    this.newChildrenThisMonth,
+   });
+ 
+   factory DashboardStats.fromJson(Map<String, dynamic> json) {
+@@ -20,6 +28,9 @@
+       monthlyIncome: json['monthlyIncome'] ?? 0,
+       monthlyExpense: json['monthlyExpense'] ?? 0,
+       netProfit: json['netProfit'] ?? 0,
++      prevMonthlyIncome: json['prevMonthlyIncome'],
++      prevMonthlyExpense: json['prevMonthlyExpense'],
++      newChildrenThisMonth: json['newChildrenThisMonth'],
+     );
+   }
+-}
+\ No newline at end of file
++}

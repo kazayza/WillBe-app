@@ -1,0 +1,750 @@
+--- a/lib/screens/home_screen.dart
++++ b/lib/screens/home_screen.dart
+@@ -25,6 +25,10 @@
+ import 'add_expense_screen.dart';
+ import 'general_income_screen.dart';
+ import 'payroll_screen.dart';
++import 'package:shared_preferences/shared_preferences.dart';
++import 'debts_screen.dart';
++import 'children_review_screen.dart';
++import 'stock_screen.dart';
+ 
+ class HomeScreen extends StatefulWidget {
+   const HomeScreen({super.key});
+@@ -59,15 +63,48 @@
+   final ScrollController _scrollController = ScrollController();
+   bool _isScrolled = false;
+ 
++  // نظرة سريعة: تمرير أفقي + مؤشر النقاط
++  final ScrollController _statsController = ScrollController();
++  int _statsDot = 0;
++
++  // الوصول السريع: اختيار المستخدم المحفوظ (معرّفات الإجراءات بالترتيب)
++  List<String>? _quickIds;
++
+   @override
+   void initState() {
+     super.initState();
+     _setupAnimations();
+     _setupScrollListener();
++    _setupStatsListener();
++    _loadQuickIds();
+     _loadAllData();
+     _loadUnreadNotificationsCount();
+   }
+ 
++  void _setupStatsListener() {
++    _statsController.addListener(() {
++      if (!_statsController.hasClients) return;
++      final idx = (_statsController.offset / 180).round().clamp(0, 3);
++      if (idx != _statsDot && mounted) setState(() => _statsDot = idx);
++    });
++  }
++
++  Future<void> _loadQuickIds() async {
++    try {
++      final prefs = await SharedPreferences.getInstance();
++      final saved = prefs.getStringList('qa_ids_v1');
++      if (saved != null && mounted) setState(() => _quickIds = saved);
++    } catch (_) {}
++  }
++
++  Future<void> _saveQuickIds(List<String> ids) async {
++    setState(() => _quickIds = ids);
++    try {
++      final prefs = await SharedPreferences.getInstance();
++      await prefs.setStringList('qa_ids_v1', ids);
++    } catch (_) {}
++  }
++
+   // ═══════════════════════════════════════════════════════════════════════════
+   // إعداد الـ Animations
+   // ═══════════════════════════════════════════════════════════════════════════
+@@ -280,6 +317,7 @@
+     _slideController.dispose();
+     _scaleController.dispose();
+     _scrollController.dispose();
++    _statsController.dispose();
+     super.dispose();
+   }
+ 
+@@ -847,87 +885,102 @@
+         ),
+         const SizedBox(height: 16),
+ 
+-        // Stats Grid
+-        Row(
+-          children: [
+-            // Children Stats
+-            if (auth.canView('frm_Child'))
+-              Expanded(
+-                child: _buildStatCard(
+-                  title: "الأطفال",
+-                  value: stats?.childrenCount ?? 0,
+-                  icon: Icons.child_care_rounded,
+-                  gradient: AppColors.childrenGradient,
+-                  trend: "+12%",
+-                  trendUp: true,
+-                  isDark: isDark,
+-                  index: 0,
+-                ),
+-              ),
+-
+-            if (auth.canView('frm_Child') && auth.canView('Employee List'))
+-              const SizedBox(width: 12),
+-
+-            // Employees Stats
+-            if (auth.canView('Employee List'))
+-              Expanded(
+-                child: _buildStatCard(
+-                  title: "الموظفين",
+-                  value: stats?.employeesCount ?? 0,
+-                  icon: Icons.groups_rounded,
+-                  gradient: AppColors.hrGradient,
+-                  trend: "+3",
+-                  trendUp: true,
+-                  isDark: isDark,
+-                  index: 1,
+-                ),
+-              ),
+-          ],
+-        ),
+-
+-        // Financial Stats
+-        if (auth.canView('frm_income') || auth.canView('frm_expenses'))
+-          const SizedBox(height: 12),
+-
+-        if (auth.canView('frm_income') || auth.canView('frm_expenses'))
+-          Row(
++        // Stats — صف أفقي قابل للسحب: بطاقة بعرض 168 ولمحة من التالية
++        Builder(builder: (context) {
++          final cards = <Widget>[];
++          if (auth.canView('frm_Child')) {
++            cards.add(_buildStatCard(
++              title: "الأطفال",
++              value: stats?.childrenCount ?? 0,
++              icon: Icons.child_care_rounded,
++              gradient: AppColors.childrenGradient,
++              trend: "+12%",
++              trendUp: true,
++              isDark: isDark,
++              index: 0,
++            ));
++          }
++          if (auth.canView('Employee List')) {
++            cards.add(_buildStatCard(
++              title: "الموظفين",
++              value: stats?.employeesCount ?? 0,
++              icon: Icons.groups_rounded,
++              gradient: AppColors.hrGradient,
++              trend: "+3",
++              trendUp: true,
++              isDark: isDark,
++              index: 1,
++            ));
++          }
++          if (auth.canView('frm_income')) {
++            cards.add(_buildStatCard(
++              title: "الإيرادات",
++              value: stats?.monthlyIncome ?? 0,
++              icon: Icons.trending_up_rounded,
++              gradient: AppColors.incomeGradient,
++              isCurrency: true,
++              trend: "+8%",
++              trendUp: true,
++              isDark: isDark,
++              index: 2,
++            ));
++          }
++          if (auth.canView('frm_expenses')) {
++            cards.add(_buildStatCard(
++              title: "المصروفات",
++              value: stats?.monthlyExpense ?? 0,
++              icon: Icons.trending_down_rounded,
++              gradient: AppColors.expenseGradient,
++              isCurrency: true,
++              trend: "-5%",
++              trendUp: false,
++              isDark: isDark,
++              index: 3,
++            ));
++          }
++          if (cards.isEmpty) return const SizedBox.shrink();
++          return Column(
+             children: [
+-              // Income
+-              if (auth.canView('frm_income'))
+-                Expanded(
+-                  child: _buildStatCard(
+-                    title: "الإيرادات",
+-                    value: stats?.monthlyIncome ?? 0,
+-                    icon: Icons.trending_up_rounded,
+-                    gradient: AppColors.incomeGradient,
+-                    isCurrency: true,
+-                    trend: "+8%",
+-                    trendUp: true,
+-                    isDark: isDark,
+-                    index: 2,
++              SizedBox(
++                height: 150,
++                child: ListView.builder(
++                  controller: _statsController,
++                  scrollDirection: Axis.horizontal,
++                  physics: const BouncingScrollPhysics(),
++                  itemCount: cards.length,
++                  itemBuilder: (context, i) => Padding(
++                    padding:
++                        EdgeInsets.only(left: i == cards.length - 1 ? 0 : 12),
++                    child: SizedBox(width: 168, child: cards[i]),
+                   ),
+                 ),
+-
+-              if (auth.canView('frm_income') && auth.canView('frm_expenses'))
+-                const SizedBox(width: 12),
+-
+-              // Expenses
+-              if (auth.canView('frm_expenses'))
+-                Expanded(
+-                  child: _buildStatCard(
+-                    title: "المصروفات",
+-                    value: stats?.monthlyExpense ?? 0,
+-                    icon: Icons.trending_down_rounded,
+-                    gradient: AppColors.expenseGradient,
+-                    isCurrency: true,
+-                    trend: "-5%",
+-                    trendUp: false,
+-                    isDark: isDark,
+-                    index: 3,
+-                  ),
++              ),
++              if (cards.length > 2) ...[
++                const SizedBox(height: 12),
++                Row(
++                  mainAxisAlignment: MainAxisAlignment.center,
++                  children: List.generate(cards.length, (i) {
++                    final active = i == _statsDot;
++                    return AnimatedContainer(
++                      duration: const Duration(milliseconds: 250),
++                      margin: const EdgeInsets.symmetric(horizontal: 2.5),
++                      width: active ? 18 : 6,
++                      height: 6,
++                      decoration: BoxDecoration(
++                        color: active
++                            ? const Color(0xFF6366F1)
++                            : (isDark
++                                ? Colors.white24
++                                : const Color(0xFFD1D5DB)),
++                        borderRadius: BorderRadius.circular(3),
++                      ),
++                    );
++                  }),
+                 ),
++              ],
+             ],
+-          ),
++          );
++        }),
+       ],
+     );
+   }
+@@ -1176,13 +1229,31 @@
+   // ⚡ QUICK ACTIONS SECTION
+   // ═══════════════════════════════════════════════════════════════════════════
+ 
+-  Widget _buildQuickActionsSection(bool isDark, AuthProvider auth) {
+-    // فلترة الـ Quick Actions حسب الصلاحيات
+-    final availableActions = AppSections.quickActions
+-        .where((action) => auth.canView(action.formName))
++  // الإجراءات المتاحة لهذا المستخدم من المجموعة الكاملة (حسب الصلاحية)
++  List<QuickAction> _availablePool(AuthProvider auth) {
++    return AppSections.allQuickActions
++        .where((a) => auth.canView(a.formName))
+         .toList();
++  }
+ 
+-    if (availableActions.isEmpty) return const SizedBox.shrink();
++  // المعروض: اختيار المستخدم المحفوظ أو الافتراضية، بنفس الترتيب
++  List<QuickAction> _selectedQuickActions(AuthProvider auth) {
++    final pool = _availablePool(auth);
++    final ids =
++        _quickIds ?? AppSections.quickActions.map((a) => a.id).toList();
++    final result = <QuickAction>[];
++    for (final id in ids) {
++      final match = pool.where((a) => a.id == id);
++      if (match.isNotEmpty) result.add(match.first);
++    }
++    return result;
++  }
++
++  Widget _buildQuickActionsSection(bool isDark, AuthProvider auth) {
++    final pool = _availablePool(auth);
++    if (pool.isEmpty) return const SizedBox.shrink();
++    final selected = _selectedQuickActions(auth);
++    final hasMore = pool.length > selected.length;
+ 
+     return Column(
+       crossAxisAlignment: CrossAxisAlignment.start,
+@@ -1192,10 +1263,33 @@
+           icon: Icons.flash_on_rounded,
+           color: const Color(0xFFF59E0B),
+           isDark: isDark,
++          trailing: GestureDetector(
++            onTap: () => _showQuickEditSheet(isDark, auth),
++            child: Container(
++              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
++              decoration: BoxDecoration(
++                color: const Color(0xFF6366F1).withOpacity(0.1),
++                borderRadius: BorderRadius.circular(20),
++              ),
++              child: const Row(
++                mainAxisSize: MainAxisSize.min,
++                children: [
++                  Icon(Icons.tune_rounded,
++                      size: 14, color: Color(0xFF6366F1)),
++                  SizedBox(width: 5),
++                  Text("تعديل",
++                      style: TextStyle(
++                          fontSize: 12,
++                          color: Color(0xFF6366F1),
++                          fontWeight: FontWeight.bold)),
++                ],
++              ),
++            ),
++          ),
+         ),
+         const SizedBox(height: 16),
+ 
+-        // Quick Actions Grid
++        // Quick Actions Grid — اختيار المستخدم + بلاطة «المزيد»
+         GridView.builder(
+           shrinkWrap: true,
+           physics: const NeverScrollableScrollPhysics(),
+@@ -1205,10 +1299,13 @@
+             mainAxisSpacing: 12,
+             childAspectRatio: 0.85,
+           ),
+-          itemCount: availableActions.length > 8 ? 8 : availableActions.length,
++          itemCount: selected.length + (hasMore ? 1 : 0),
+           itemBuilder: (context, index) {
++            if (index == selected.length) {
++              return _buildMoreTile(isDark, auth);
++            }
+             return _buildQuickActionItem(
+-              action: availableActions[index],
++              action: selected[index],
+               isDark: isDark,
+               index: index,
+             );
+@@ -1218,10 +1315,239 @@
+     );
+   }
+ 
++  Widget _buildMoreTile(bool isDark, AuthProvider auth) {
++    return GestureDetector(
++      onTap: () => _showAllActionsSheet(isDark, auth),
++      child: Container(
++        decoration: BoxDecoration(
++          color: isDark ? const Color(0xFF26263A) : const Color(0xFFF3F4F6),
++          borderRadius: BorderRadius.circular(20),
++          border: Border.all(
++              color: isDark ? Colors.white12 : const Color(0xFFD1D5DB)),
++        ),
++        child: Column(
++          mainAxisAlignment: MainAxisAlignment.center,
++          children: [
++            Icon(Icons.apps_rounded,
++                color: isDark ? Colors.white70 : const Color(0xFF6B7280),
++                size: 26),
++            const SizedBox(height: 9),
++            Text("المزيد",
++                style: TextStyle(
++                    fontSize: 11.5,
++                    fontWeight: FontWeight.w600,
++                    color:
++                        isDark ? Colors.white70 : const Color(0xFF6B7280))),
++          ],
++        ),
++      ),
++    );
++  }
++
++  Widget _miniActionIcon(QuickAction a) {
++    return Container(
++      width: 38,
++      height: 38,
++      decoration: BoxDecoration(
++        gradient: LinearGradient(
++          begin: Alignment.topLeft,
++          end: Alignment.bottomRight,
++          colors: a.gradient,
++        ),
++        borderRadius: BorderRadius.circular(11),
++      ),
++      child: Icon(a.icon, color: Colors.white, size: 19),
++    );
++  }
++
++  // ورقة «المزيد»: كل الإجراءات المتاحة للتنقل
++  void _showAllActionsSheet(bool isDark, AuthProvider auth) {
++    final pool = _availablePool(auth);
++    showModalBottomSheet(
++      context: context,
++      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
++      shape: const RoundedRectangleBorder(
++        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
++      ),
++      builder: (ctx) => Padding(
++        padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
++        child: Column(
++          mainAxisSize: MainAxisSize.min,
++          crossAxisAlignment: CrossAxisAlignment.start,
++          children: [
++            Text("كل الإجراءات",
++                style: TextStyle(
++                    fontSize: 16,
++                    fontWeight: FontWeight.bold,
++                    color: isDark ? Colors.white : Colors.black87)),
++            const SizedBox(height: 14),
++            GridView.builder(
++              shrinkWrap: true,
++              physics: const NeverScrollableScrollPhysics(),
++              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
++                crossAxisCount: 4,
++                crossAxisSpacing: 12,
++                mainAxisSpacing: 12,
++                childAspectRatio: 0.85,
++              ),
++              itemCount: pool.length,
++              itemBuilder: (c, i) => _buildQuickActionItem(
++                action: pool[i],
++                isDark: isDark,
++                index: i,
++                onTapOverride: () {
++                  Navigator.pop(ctx);
++                  _navigateToScreen(pool[i].formName);
++                },
++              ),
++            ),
++          ],
++        ),
++      ),
++    );
++  }
++
++  // ورقة «تعديل»: اختيار حتى ٨ إجراءات وترتيبها بالسحب
++  void _showQuickEditSheet(bool isDark, AuthProvider auth) {
++    final pool = _availablePool(auth);
++    List<QuickAction> temp = List.of(_selectedQuickActions(auth));
++    showModalBottomSheet(
++      context: context,
++      isScrollControlled: true,
++      backgroundColor: isDark ? const Color(0xFF1E1E2E) : Colors.white,
++      shape: const RoundedRectangleBorder(
++        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
++      ),
++      builder: (ctx) => StatefulBuilder(
++        builder: (ctx, setSheetState) {
++          final unselected =
++              pool.where((a) => !temp.any((t) => t.id == a.id)).toList();
++          final titleColor = isDark ? Colors.white : Colors.black87;
++          return SizedBox(
++            height: MediaQuery.of(ctx).size.height * 0.82,
++            child: Column(
++              children: [
++                Padding(
++                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
++                  child: Row(
++                    children: [
++                      Expanded(
++                        child: Text("تخصيص الوصول السريع",
++                            style: TextStyle(
++                                fontSize: 16,
++                                fontWeight: FontWeight.bold,
++                                color: titleColor)),
++                      ),
++                      TextButton(
++                        onPressed: () {
++                          _saveQuickIds(temp.map((e) => e.id).toList());
++                          Navigator.pop(ctx);
++                        },
++                        child: const Text("حفظ",
++                            style: TextStyle(
++                                fontSize: 15,
++                                fontWeight: FontWeight.bold,
++                                color: Color(0xFF6366F1))),
++                      ),
++                    ],
++                  ),
++                ),
++                Padding(
++                  padding: const EdgeInsets.symmetric(horizontal: 20),
++                  child: Align(
++                    alignment: Alignment.centerRight,
++                    child: Text(
++                        "اسحب للترتيب — تظهر حتى ٨ أزرار (${temp.length}/8)",
++                        style: TextStyle(
++                            fontSize: 12,
++                            color: isDark ? Colors.white54 : Colors.black54)),
++                  ),
++                ),
++                const SizedBox(height: 6),
++                Expanded(
++                  child: ReorderableListView.builder(
++                    itemCount: temp.length,
++                    onReorder: (o, n) {
++                      setSheetState(() {
++                        if (n > o) n--;
++                        final it = temp.removeAt(o);
++                        temp.insert(n, it);
++                      });
++                    },
++                    itemBuilder: (c, i) => ListTile(
++                      key: ValueKey(temp[i].id),
++                      leading: _miniActionIcon(temp[i]),
++                      title: Text(temp[i].title,
++                          style: TextStyle(color: titleColor)),
++                      trailing: Row(
++                        mainAxisSize: MainAxisSize.min,
++                        children: [
++                          IconButton(
++                            icon: const Icon(Icons.remove_circle_outline,
++                                color: Colors.red),
++                            onPressed: () =>
++                                setSheetState(() => temp.removeAt(i)),
++                          ),
++                          const Icon(Icons.drag_handle_rounded,
++                              color: Colors.grey),
++                        ],
++                      ),
++                    ),
++                  ),
++                ),
++                const Divider(height: 1),
++                Padding(
++                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
++                  child: Align(
++                    alignment: Alignment.centerRight,
++                    child: Text("إضافة إجراء",
++                        style: TextStyle(
++                            fontSize: 13.5,
++                            fontWeight: FontWeight.bold,
++                            color: titleColor)),
++                  ),
++                ),
++                Expanded(
++                  child: unselected.isEmpty
++                      ? Center(
++                          child: Text("كل الإجراءات المتاحة مضافة",
++                              style: TextStyle(
++                                  color: isDark
++                                      ? Colors.white54
++                                      : Colors.black54)),
++                        )
++                      : ListView.builder(
++                          itemCount: unselected.length,
++                          itemBuilder: (c, i) => ListTile(
++                            leading: _miniActionIcon(unselected[i]),
++                            title: Text(unselected[i].title,
++                                style: TextStyle(color: titleColor)),
++                            trailing: IconButton(
++                              icon: Icon(Icons.add_circle_rounded,
++                                  color: temp.length >= 8
++                                      ? Colors.grey
++                                      : const Color(0xFF6366F1)),
++                              onPressed: temp.length >= 8
++                                  ? null
++                                  : () => setSheetState(
++                                      () => temp.add(unselected[i])),
++                            ),
++                          ),
++                        ),
++                ),
++              ],
++            ),
++          );
++        },
++      ),
++    );
++  }
++
+   Widget _buildQuickActionItem({
+     required QuickAction action,
+     required bool isDark,
+     required int index,
++    VoidCallback? onTapOverride,
+   }) {
+     return TweenAnimationBuilder<double>(
+       tween: Tween(begin: 0, end: 1),
+@@ -1236,7 +1562,11 @@
+       child: GestureDetector(
+         onTap: () {
+           HapticFeedback.lightImpact();
+-          _navigateToScreen(action.formName);
++          if (onTapOverride != null) {
++            onTapOverride();
++          } else {
++            _navigateToScreen(action.formName);
++          }
+         },
+         child: Container(
+           decoration: BoxDecoration(
+@@ -1285,12 +1615,12 @@
+                 child: Text(
+                   action.title,
+                   style: TextStyle(
+-                    fontSize: 11,
++                    fontSize: 11.5,
+                     fontWeight: FontWeight.w600,
+                     color: isDark ? Colors.white : Colors.black87,
+                   ),
+                   textAlign: TextAlign.center,
+-                  maxLines: 1,
++                  maxLines: 2,
+                   overflow: TextOverflow.ellipsis,
+                 ),
+               ),
+@@ -2394,6 +2724,27 @@
+        //GeneralIncomeScreen
+       // أضف باقي الشاشات هنا...
+ 
++      case 'frm_PaymentCHildAll':
++        Navigator.push(
++          context,
++          MaterialPageRoute(builder: (_) => const DebtsScreen()),
++        );
++        break;
++
++      case 'frm_ChildrenReview':
++        Navigator.push(
++          context,
++          MaterialPageRoute(builder: (_) => const ChildrenReviewScreen()),
++        );
++        break;
++
++      case 'frm_Stock':
++        Navigator.push(
++          context,
++          MaterialPageRoute(builder: (_) => const StockScreen()),
++        );
++        break;
++
+       default:
+         _showComingSoonDialog(formName);
+     }
+--- a/lib/config/app_sections.dart
++++ b/lib/config/app_sections.dart
+@@ -691,27 +691,20 @@
+   // ═══════════════════════════════════════════════════════════════
+   // ⚡ الوصول السريع (Quick Actions)
+   // ═══════════════════════════════════════════════════════════════
++  // الافتراضية: الأكثر استخدامًا يوميًا (بحث الأطفال وإضافتهم مدمجان في «الأطفال»)
+   static const List<QuickAction> quickActions = [
+     QuickAction(
+-      id: 'search_child',
+-      title: 'بحث',
+-      icon: Icons.search_rounded,
+-      formName:'frm_Child',
+-      //formName: 'frm_FullSearch',
+-      gradient: [Color(0xFFFF6B6B), Color(0xFFFF8E53)],
++      id: 'children_hub',
++      title: 'الأطفال',
++      icon: Icons.child_care_rounded,
++      formName: 'frm_Child',
++      gradient: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+     ),
+     QuickAction(
+-      id: 'add_child',
+-      title: 'طفل جديد',
+-      icon: Icons.person_add_rounded,
+-      formName: 'frm_ChildNew',
+-      gradient: [Color(0xFF4FACFE), Color(0xFF00F2FE)],
+-    ),
+-    QuickAction(
+-      id: 'attendance',
+-      title: 'الحضور',
+-      icon: Icons.fingerprint_rounded,
+-      formName: 'frm_absenseEmp',
++      id: 'add_income',
++      title: 'إيراد',
++      icon: Icons.add_circle_rounded,
++      formName: 'frm_income',
+       gradient: [Color(0xFF10B981), Color(0xFF059669)],
+     ),
+     QuickAction(
+@@ -722,25 +715,51 @@
+       gradient: [Color(0xFFEF4444), Color(0xFFF87171)],
+     ),
+     QuickAction(
+-      id: 'add_income',
+-      title: 'إيراد',
+-      icon: Icons.add_circle_rounded,
+-      formName: 'frm_income',
+-      gradient: [Color(0xFF10B981), Color(0xFF34D399)],
++      id: 'debts',
++      title: 'المديونيات',
++      icon: Icons.account_balance_wallet_rounded,
++      formName: 'frm_PaymentCHildAll',
++      gradient: [Color(0xFFF59E0B), Color(0xFFD97706)],
+     ),
+     QuickAction(
+-      id: 'reports',
+-      title: 'التقارير',
+-      icon: Icons.analytics_rounded,
+-      formName: 'frm_administrator',
+-      gradient: [Color(0xFF8B5CF6), Color(0xFFA855F7)],
++      id: 'attendance',
++      title: 'الحضور',
++      icon: Icons.fingerprint_rounded,
++      formName: 'frm_absenseEmp',
++      gradient: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
++    ),
++    QuickAction(
++      id: 'children_review',
++      title: 'مراجعة الأطفال',
++      icon: Icons.fact_check_rounded,
++      formName: 'frm_ChildrenReview',
++      gradient: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
++    ),
++    QuickAction(
++      id: 'stock',
++      title: 'المخزون',
++      icon: Icons.inventory_2_rounded,
++      formName: 'frm_Stock',
++      gradient: [Color(0xFF0D9488), Color(0xFF0F766E)],
+     ),
+     QuickAction(
+       id: 'employees',
+       title: 'الموظفين',
+       icon: Icons.groups_rounded,
+       formName: 'Employee List',
+-      gradient: [Color(0xFF06B6D4), Color(0xFF22D3EE)],
++      gradient: [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
++    ),
++  ];
++
++  // المجموعة الكاملة القابلة للاختيار في تخصيص الوصول السريع
++  static const List<QuickAction> allQuickActions = [
++    ...quickActions,
++    QuickAction(
++      id: 'add_child',
++      title: 'طفل جديد',
++      icon: Icons.person_add_rounded,
++      formName: 'frm_ChildNew',
++      gradient: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+     ),
+     QuickAction(
+       id: 'salary',
+@@ -749,6 +768,13 @@
+       formName: 'frm_salary',
+       gradient: [Color(0xFFF59E0B), Color(0xFFFBBF24)],
+     ),
++    QuickAction(
++      id: 'reports',
++      title: 'التقارير',
++      icon: Icons.analytics_rounded,
++      formName: 'frm_administrator',
++      gradient: [Color(0xFF8B5CF6), Color(0xFFA855F7)],
++    ),
+   ];
+ }
+ 

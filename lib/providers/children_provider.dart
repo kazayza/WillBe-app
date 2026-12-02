@@ -20,7 +20,7 @@ class ChildrenProvider with ChangeNotifier {
   bool _isLoading = false;
   
   // 🔽 متغيرات الترتيب والفلترة
-  SortType _currentSort = SortType.nameAsc;
+  SortType _currentSort = SortType.codeDesc; // الافتراضي: الأحدث كودًا أولًا
   int? _selectedSessionId;
 
   // Getters
@@ -72,7 +72,10 @@ Future<void> fetchChildren({String? query, int? branchId, int? sessionId}) async
       list = list.where((c) {
         final normalizedName = _normalizeArabic(c.fullNameArabic.toLowerCase());
         return normalizedName.contains(normalizedQuery) ||
-               c.id.toString().contains(query);
+               c.id.toString().contains(query) ||
+               (c.nationalID?.toString().contains(query) ?? false) ||
+               (c.fatherMobile?.contains(query) ?? false) ||
+               (c.motherMobile?.contains(query) ?? false);
       }).toList();
     }
 

@@ -29,15 +29,36 @@ class _DebtsScreenState extends State<DebtsScreen> {
     await childrenProvider.fetchSessions();
 
     if (childrenProvider.sessions.isNotEmpty) {
-      final currentSession = childrenProvider.sessions.firstWhere(
-        (s) => s['IDSession'] == 4,
-        orElse: () => childrenProvider.sessions.first,
-      );
+      final currentSession = _pickCurrentSession(childrenProvider.sessions);
       setState(() {
         _selectedSessionId = currentSession['IDSession'];
       });
       _loadDebts();
     }
+  }
+
+  // اختيار العام المالي الحالي بقاعدة سبتمبر (نفس قاعدة شاشة الأقساط):
+  // العام يبدأ في سبتمبر، ونطابق سنة البداية مع سنوات اسم العام،
+  // وعند غيابها نأخذ أحدث عام بدأ بالفعل.
+  Map<String, dynamic> _pickCurrentSession(List<dynamic> sessions) {
+    final now = DateTime.now();
+    final startYear = now.month >= 9 ? now.year : now.year - 1;
+    Map<String, dynamic>? bestPast;
+    int bestPastYear = -1;
+    for (final s in sessions) {
+      final years = RegExp(r'\d{4}')
+          .allMatches((s['Sessions'] ?? '').toString())
+          .map((m) => int.parse(m.group(0)!))
+          .toList();
+      if (years.length < 2) continue;
+      final smaller = years.reduce((a, b) => a < b ? a : b);
+      if (smaller == startYear) return Map<String, dynamic>.from(s as Map);
+      if (smaller < startYear && smaller > bestPastYear) {
+        bestPastYear = smaller;
+        bestPast = Map<String, dynamic>.from(s as Map);
+      }
+    }
+    return bestPast ?? Map<String, dynamic>.from(sessions.first as Map);
   }
 
   Future<void> _loadDebts() async {
